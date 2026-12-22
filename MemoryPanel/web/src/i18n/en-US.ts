@@ -1418,7 +1418,7 @@ export const enUS = {
   'error.NO_VALID_MESSAGES': 'No valid messages to import.',
   'error.MISSING_WIKI_ID': 'Missing Wiki information.',
   'error.WIKI_NOT_FOUND': 'The Wiki does not exist or has been deleted.',
-  'error.WIKI_EMPTY_NO_SOURCES': 'No source files have been uploaded for this Wiki. Please upload .md files before extracting.',
+  'error.WIKI_EMPTY_NO_SOURCES': 'Add a document and wait for upload to finish before starting extraction.',
   'error.MISSING_FILES': 'Please upload at least one file.',
   'error.TOO_MANY_FILES': 'The number of uploaded files exceeds the limit (max 10). Please upload in batches.',
   'error.FILE_TOO_LARGE': 'A single file cannot exceed 512KB. Please trim it before uploading.',

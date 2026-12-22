@@ -50,6 +50,7 @@ async function panelPost<T>(path: string, body?: unknown): Promise<T> {
     headers['X-Wamf-User-Key'] = session.userKey;
   }
   const res = await fetch(`${BASE}${path}`, {
+    ...(path === '/wiki/get' || path === '/wiki/raw/ls' || path === '/wiki/page/ls' || path === '/wiki/ingest' ? { signal: AbortSignal.timeout(20000) } : {}),
     method: 'POST',
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -133,26 +134,6 @@ export interface CodeSource {
   error?: string;
   sync_error?: string;
   agent_id?: string;
-}
-
-/**
- * Triggers async ingest after importing a knowledge base. Old code expected an SSE progress stream => the new Panel has no SSE,
- * so the frontend now: triggers ingest -> polls get for status. The callback signature only exists for the legacy UI's progress bar.
- */
-export interface IngestProgressEvent {
-  type: 'file_start' | 'file_done' | 'file_error' | 'batch_done';
-  file?: string;
-  detail?: string;
-  done?: number;
-  total?: number;
-  error?: string;
-  ts: number;
-}
-
-export interface IngestStreamCallbacks {
-  onProgress?: (event: IngestProgressEvent) => void;
-  onComplete?: (result: { total: number; ingested: number }) => void;
-  onError?: (error: string) => void;
 }
 
 // Graph types (compatible with the old version)
@@ -272,20 +253,6 @@ export function wikiStageLabel(status: WikiDetail['status'], internalStatus?: st
   return internalStatus ? (map[internalStatus] ?? internalStatus) : i18n.t('knowledgeApi.stage.processing');
 }
 
-export function wikiProgressPercent(status: WikiDetail['status'], internalStatus?: string | null): number {
-  if (status === 'ready') return 100;
-  if (status === 'failed') return 100;
-  if (status === 'missing') return 100;
-  if (status === 'pending') return 5;
-  if (status === 'processing') {
-    if (internalStatus === 'scanning') return 20;
-    if (internalStatus === 'ingesting') return 60;
-    if (internalStatus === 'rebuilding-index') return 85;
-    return 40;
-  }
-  return 0;
-}
-
 export const knowledgeApi = {
   health: () => panelPost<Record<string, unknown>>('/health').catch(() => ({ ok: true })),
 
@@ -318,49 +285,6 @@ export const knowledgeApi = {
     /** Trigger async ingest (poll get for status after it returns) */
     ingest: (wikiId: string): Promise<void> =>
       panelPost('/wiki/ingest', { wiki_id: wikiId }),
-
-    /** After triggering ingest, poll wiki/get and drive progress display with the real status/internal_status. */
-    ingestWithPolling: async (wikiId: string, callbacks: IngestStreamCallbacks, _teamId: string): Promise<void> => {
-      try {
-        callbacks.onProgress?.({ type: 'file_start', detail: i18n.t('knowledgeApi.ingest.triggering'), done: 0, total: 100, ts: Date.now() });
-        try {
-          await knowledgeApi.wiki.ingest(wikiId);
-        } catch (err: unknown) {
-          // When already pending/processing, KS returns 409 busy; the frontend keeps polling the existing task.
-          if (!(err instanceof KnowledgeApiError && err.code === 409)) throw err;
-        }
-
-        const maxAttempts = 300; // At most about 10 minutes; each attempt actually queries wiki/get.
-        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-          await new Promise(r => setTimeout(r, attempt === 1 ? 800 : 2000));
-          const detail = await knowledgeApi.wiki.get(wikiId);
-          const stage = wikiStageLabel(detail.status, detail.internal_status);
-          const done = wikiProgressPercent(detail.status, detail.internal_status);
-          const pageHint = typeof detail.page_count === 'number' ? i18n.t('knowledgeApi.ingest.currentPage', { count: detail.page_count }) : '';
-          callbacks.onProgress?.({
-            type: 'file_done',
-            detail: i18n.t('knowledgeApi.ingest.check', { attempt, stage, pageHint }),
-            done,
-            total: 100,
-            ts: Date.now(),
-          });
-
-          if (detail.status === 'ready') {
-            callbacks.onProgress?.({ type: 'batch_done', detail: i18n.t('knowledgeApi.ingest.complete'), done: 100, total: 100, ts: Date.now() });
-            const count = detail.page_count ?? 0;
-            callbacks.onComplete?.({ total: count, ingested: count });
-            return;
-          }
-          if (detail.status === 'failed') {
-            callbacks.onError?.(detail.sync_error || i18n.t('knowledgeApi.ingest.failed'));
-            return;
-          }
-        }
-        callbacks.onError?.(i18n.t('knowledgeApi.ingest.timeout'));
-      } catch (err: unknown) {
-        callbacks.onError?.(err instanceof Error ? err.message : String(err));
-      }
-    },
 
     /** Delete */
     delete: (wikiId: string): Promise<void> =>
@@ -397,8 +321,8 @@ export const knowledgeApi = {
       panelPost('/wiki/search', { wiki_id: wikiId, query, limit: limit ?? 20 }),
 
     /** raw file list */
-    rawList: async (wikiId: string): Promise<{ files: Array<{ filename: string; size: number }> }> => {
-      const d = await panelPost<{ items: Array<{ filename: string; size: number }> }>(
+    rawList: async (wikiId: string): Promise<{ files: Array<{ filename: string; size: number; status?: string }> }> => {
+      const d = await panelPost<{ items: Array<{ filename: string; size: number; status?: string }> }>(
         '/wiki/raw/ls', { wiki_id: wikiId }
       );
       return { files: d.items ?? [] };

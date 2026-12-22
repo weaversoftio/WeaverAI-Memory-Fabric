@@ -285,7 +285,7 @@ Agent memory doesn't have a settled standard yet. Bug reports, documentation, be
 ---
 ## Roadmap
 
-[Memory Fabric v0.2.0 release notes](./RELEASES/v0.2.0.md) cover document imports, skill selection and memory processing. See the [feature guide](./FEATURES.md) for configuration.
+[Memory Fabric v0.2.1 release notes](./RELEASES/v0.2.1.md) cover Wiki extraction progress and recovery. See the [feature guide](./FEATURES.md) for configuration.
 
 👉 See the full plan in [**ROADMAP.md**](./ROADMAP.md).
 

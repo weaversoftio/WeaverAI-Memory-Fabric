@@ -1,3 +1,4 @@
+import { failureHint, running, sourceCounts, startIngestion } from '../utils/ingestion';
 import { wikiFilename, wikiText } from '@/lib/wiki-document';
 /**
  * useWikiSources -- all state and data logic for the Wiki assets page.
@@ -5,7 +6,7 @@ import { wikiFilename, wikiText } from '@/lib/wiki-document';
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { knowledgeApi, wikiProgressPercent, wikiStageLabel, type GraphData, type WikiDetail, type WikiPage } from '@/lib/api/knowledge-api';
+import { knowledgeApi, wikiStageLabel, type GraphData, type WikiDetail, type WikiPage } from '@/lib/api/knowledge-api';
 import { useTeams, useAgents } from '@/services';
 import { readAuth } from '@/components/LoginGate';
 import { feedback, confirmThenRun } from '@/lib/feedback';
@@ -119,31 +120,6 @@ export function useWikiSources() {
     });
   }, [scopeSources, keyword, statusFilter]);
 
-  // Ingest progress
-  const [ingestState, setIngestState] = useState<{
-    active: boolean;
-    wikiId: string;
-    wiki: string;
-    currentFile: string;
-    detail: string;
-    done: number;
-    total: number;
-    checkCount: number;
-    lastCheckedAt: string;
-    log: Array<{ file: string; status: 'done' | 'error'; error?: string }>;
-  }>({
-    active: false,
-    wikiId: '',
-    wiki: '',
-    currentFile: '',
-    detail: '',
-    done: 0,
-    total: 0,
-    checkCount: 0,
-    lastCheckedAt: '',
-    log: [],
-  });
-
   // Detail view state (Wiki details: graph / pages / search tabs)
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [pages, setPages] = useState<WikiPage[]>([]);
@@ -213,9 +189,12 @@ export function useWikiSources() {
   }, [activeTeamId, scopeTab, fetchSources]);
 
   // On team switch, leave the details and clear the old wiki's local state, so the previous team's pages/graph/content is not still shown.
+  const detailRequest = useRef(0);
   const prevTeamIdRef = useRef(activeTeamId);
   useEffect(() => {
     if (prevTeamIdRef.current === activeTeamId) return;
+    detailRequest.current++;
+    setSources([]);
     prevTeamIdRef.current = activeTeamId;
     setSubView('list');
     setSelectedWikiId('');
@@ -230,7 +209,9 @@ export function useWikiSources() {
     setShowAddDoc(false);
   }, [activeTeamId]);
 
+
   const fetchDetail = useCallback(async (wikiId: string) => {
+    const seq = ++detailRequest.current;
     setGraphLoading(true);
     // The two sub-requests each have their own fallback, which the outer catch cannot see; use a flag to detect any failure and show one hint,
     // so the detail page does not silently go blank on load failure leaving the user unable to tell.
@@ -246,56 +227,14 @@ export function useWikiSources() {
           return [];
         }),
       ]);
+      if (seq !== detailRequest.current) return;
       setGraphData(g);
       setPages(Array.isArray(p) ? p : (p as { pages?: WikiPage[] } | null)?.pages || []);
     } finally {
-      setGraphLoading(false);
+      if (seq === detailRequest.current) setGraphLoading(false);
     }
     if (hadError) feedback.notify.error(t('wiki.notify.loadDetailFailed'));
   }, []);
-
-  const runningWikiKey = useMemo(
-    () =>
-      sources
-        .filter((s) => s.status === 'pending' || s.status === 'processing')
-        .map((s) => `${s.wiki_id}:${s.status}:${s.internal_status ?? ''}`)
-        .join('|'),
-    [sources],
-  );
-
-  useEffect(() => {
-    const running = sources.filter(
-      (s) => s.wiki_id && (s.status === 'pending' || s.status === 'processing'),
-    );
-    if (running.length === 0) return;
-    let cancelled = false;
-    const poll = async () => {
-      const items = await Promise.all(
-        running.map(async (s) => {
-          try {
-            return await knowledgeApi.wiki.get(s.wiki_id);
-          } catch {
-            return null;
-          }
-        }),
-      );
-      if (cancelled) return;
-      const map = new Map(items.filter(Boolean).map((w) => [w!.wiki_id, w!]));
-      setSources((prev) =>
-        prev.map((s) => (map.get(s.wiki_id) ? { ...s, ...map.get(s.wiki_id)! } : s)),
-      );
-      if (selectedWikiId && map.has(selectedWikiId)) {
-        const d = map.get(selectedWikiId)!;
-        if (d.status === 'ready' || d.status === 'failed') void fetchDetail(selectedWikiId);
-      }
-    };
-    void poll();
-    const timer = window.setInterval(poll, 2000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [runningWikiKey, selectedWikiId, fetchDetail]);
 
   async function handleUnbindWiki(wikiId: string) {
     if (!agentFilter) return;
@@ -333,126 +272,118 @@ export function useWikiSources() {
     }
   };
 
-  const runningWiki = useMemo(
-    () => sources.find((s) => s.status === 'pending' || s.status === 'processing') ?? null,
-    [sources],
-  );
-  /** Set of all wiki_ids currently ingesting (pending / processing), used to decide button state per card in the list. */
-  const runningWikiIds = useMemo(
-    () =>
-      new Set(
-        sources
-          .filter((s) => s.status === 'pending' || s.status === 'processing')
-          .map((s) => s.wiki_id),
-      ),
-    [sources],
-  );
-  const hasManualIngestState =
-    ingestState.active ||
-    ingestState.log.length > 0 ||
-    (ingestState.done > 0 && !!ingestState.detail);
-  const displayIngestState = useMemo(() => {
-    if (hasManualIngestState || !runningWiki) return ingestState;
-    const stage = wikiStageLabel(runningWiki.status, runningWiki.internal_status);
-    const pageHint =
-      typeof runningWiki.page_count === 'number' ? t('wiki.ingest.currentPage', { count: runningWiki.page_count }) : '';
-    return {
-      active: true,
-      wikiId: runningWiki.wiki_id ?? '',
-      wiki: runningWiki.name,
-      currentFile: '',
-      detail: t('wiki.ingest.stateRecovery', { stage, pageHint }),
-      done: wikiProgressPercent(runningWiki.status, runningWiki.internal_status),
-      total: 100,
-      checkCount: 0,
-      lastCheckedAt: '',
-      log: [],
+  const [starting, setStarting] = useState('');
+  const lock = useRef(false);
+  const [problem, setProblem] = useState({ id: '', message: '' });
+  const [progress, setProgress] = useState<Record<string, {
+    started: number;
+    counts?: ReturnType<typeof sourceCounts>;
+    pageCount?: number;
+    interrupted?: boolean;
+  }>>({});
+  const [paused, setPaused] = useState(false);
+  const runningWikiIds = useMemo(() => new Set(sources.filter(running).map(s => s.wiki_id)), [sources]);
+  const runningWikiKey = JSON.stringify([...runningWikiIds].sort());
+  const ingestBusy = !!starting || submitting || runningWikiIds.size > 0;
+  const currentWiki = sources.find(s => s.wiki_id === selectedWikiId);
+  const watch = progress[selectedWikiId];
+  const displayIngestState = {
+    active: !!selectedWikiId && (starting === selectedWikiId || runningWikiIds.has(selectedWikiId)),
+    stage: starting === selectedWikiId ? 'Checking documents' :
+      currentWiki ? wikiStageLabel(currentWiki.status, currentWiki.internal_status) : '',
+    ...watch,
+    error: problem.id === selectedWikiId ? problem.message :
+      currentWiki?.status === 'failed' ? failureHint(currentWiki.sync_error) : '',
+  };
+
+  useEffect(() => {
+    setPaused(false);
+    setStarting('');
+    lock.current = false;
+    setProblem({ id: '', message: '' });
+    setProgress({});
+  }, [activeTeamId]);
+
+  useEffect(() => {
+    const ids = JSON.parse(runningWikiKey) as string[];
+    if (!ids.length || paused || !activeTeamId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    let checks = 0;
+    const failures = new Map<string, number>();
+    const poll = async () => {
+      checks++;
+      await Promise.all(ids.map(async id => {
+        let detail: WikiDetail;
+        try {
+          detail = await knowledgeApi.wiki.get(id);
+          failures.delete(id);
+        } catch {
+          if (cancelled) return;
+          const attempts = (failures.get(id) ?? 0) + 1;
+          failures.set(id, attempts);
+          setProgress(prev => ({ ...prev, [id]: { ...prev[id], started: prev[id]?.started ?? Date.now(), interrupted: true } }));
+          return;
+        }
+        if (cancelled) return;
+        const active = running(detail);
+        if (active && id === selectedWikiId && checks % 2 === 1) {
+          const [raw, pagesNow] = await Promise.all([
+            knowledgeApi.wiki.rawList(id).catch(() => null),
+            knowledgeApi.wiki.pages(id).catch(() => null),
+          ]);
+          if (cancelled) return;
+          setProgress(prev => ({ ...prev, [id]: {
+            started: prev[id]?.started ?? Date.now(),
+            counts: raw ? sourceCounts(raw.files) : prev[id]?.counts,
+            pageCount: pagesNow?.length ?? prev[id]?.pageCount,
+          } }));
+        } else if (active) {
+          setProgress(prev => ({ ...prev, [id]: { ...prev[id], started: prev[id]?.started ?? Date.now(), interrupted: false } }));
+        }
+        setSources(prev => prev.map(s => s.wiki_id === id ? { ...s, ...detail } : s));
+        if (active) return;
+        if (id === selectedWikiId) {
+          setRawRefreshKey(k => k + 1);
+          void fetchDetail(id);
+        }
+        if (detail.status === 'ready') {
+          feedback.notify.success(t('wiki.notify.ingestComplete', { count: detail.page_count ?? 0 }));
+        } else {
+          const message = failureHint(detail.sync_error);
+          setProblem({ id, message });
+          feedback.notify.error(message);
+        }
+      }));
+      if (cancelled) return;
+      if (checks >= 300 || ids.every(id => (failures.get(id) ?? 0) >= 3)) setPaused(true);
+      else timer = window.setTimeout(poll, 2000);
     };
-  }, [hasManualIngestState, ingestState, runningWiki]);
-  const ingestBusy = displayIngestState.active || !!runningWiki;
+    void poll();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [runningWikiKey, selectedWikiId, activeTeamId, fetchDetail, paused, t]);
 
   const handleIngest = async (wikiId: string) => {
-    // Defensive: only one Wiki extraction is allowed at a time, avoiding backend queue chaos from concurrent ingests.
-    // The button is already disabled by ingestBusy; this adds another guard against bypassing.
-    if (ingestBusy) {
-      feedback.notify.warning(t('wiki.ingest.warning'));
-      return;
+    if (lock.current || uploadInFlightRef.current || ingestBusy || !activeTeamId ||
+        prevTeamIdRef.current !== activeTeamId) return;
+    lock.current = true;
+    setStarting(wikiId);
+    setPaused(false);
+    setProblem({ id: '', message: '' });
+    const current = () => prevTeamIdRef.current === activeTeamId;
+    setProgress(prev => ({ ...prev, [wikiId]: { started: Date.now() } }));
+    try {
+      await startIngestion(knowledgeApi.wiki, wikiId, current);
+      if (current()) setSources(prev => prev.map(s => s.wiki_id === wikiId
+        ? { ...s, status: 'pending', internal_status: null, sync_error: null } : s));
+    } catch (error) {
+      if (!current()) return;
+      const message = failureHint(error);
+      setProblem({ id: wikiId, message });
+      feedback.notify.error(message);
+    } finally {
+      if (current()) { lock.current = false; setStarting(''); }
     }
-    const wiki = sources.find((s) => s.wiki_id === wikiId);
-    const name = wiki?.name ?? wikiId;
-    setIngestState({
-      active: true,
-      wikiId,
-      wiki: name,
-      currentFile: '',
-      detail: t('wiki.ingest.triggering'),
-      done: 0,
-      total: 100,
-      checkCount: 0,
-      lastCheckedAt: '',
-      log: [],
-    });
-    await knowledgeApi.wiki.ingestWithPolling(
-      wikiId,
-      {
-        onProgress: (ev) => {
-          setIngestState((prev) => {
-            const next = { ...prev };
-            const checkedAt = new Date(ev.ts).toLocaleTimeString();
-            if (ev.type === 'file_start') {
-              next.currentFile = ev.file || '';
-              next.detail = ev.detail || t('wiki.ingest.processing');
-              next.done = ev.done ?? prev.done;
-              next.total = ev.total ?? prev.total;
-              next.lastCheckedAt = checkedAt;
-            } else if (ev.type === 'file_done') {
-              next.done = ev.done ?? prev.done;
-              next.total = ev.total ?? prev.total;
-              next.detail = ev.detail || t('wiki.ingest.checked', { done: next.done, total: next.total });
-              next.checkCount = prev.checkCount + 1;
-              next.lastCheckedAt = checkedAt;
-              if (ev.file) next.log = [...prev.log, { file: ev.file, status: 'done' }];
-            } else if (ev.type === 'file_error') {
-              next.done = ev.done ?? prev.done;
-              next.detail = ev.detail || prev.detail;
-              next.checkCount = prev.checkCount + 1;
-              next.lastCheckedAt = checkedAt;
-              next.log = [...prev.log, { file: ev.file || '', status: 'error', error: ev.error }];
-            } else if (ev.type === 'batch_done') {
-              next.done = ev.done ?? 100;
-              next.total = ev.total ?? 100;
-              next.detail = ev.detail || t('wiki.ingest.complete');
-              next.lastCheckedAt = checkedAt;
-            }
-            return next;
-          });
-        },
-        onComplete: (result) => {
-          setIngestState((prev) => ({
-            ...prev,
-            active: false,
-            done: 100,
-            total: 100,
-            detail: t('wiki.ingest.done', { count: result.ingested }),
-            currentFile: '',
-          }));
-          feedback.notify.success(t('wiki.notify.ingestComplete', { count: result.ingested }));
-          fetchSources();
-          fetchDetail(wikiId);
-        },
-        onError: (err) => {
-          setIngestState((prev) => ({ ...prev, active: false, detail: t('wiki.ingest.error', { error: err }) }));
-          feedback.notify.error(err || t('wiki.notify.ingestFailed'));
-        },
-      },
-      activeTeamId ?? '',
-    );
-    setIngestState((prev) =>
-      prev.active
-        ? { ...prev, active: false, detail: prev.log.length > 0 ? t('wiki.ingest.finished') : prev.detail }
-        : prev,
-    );
-    fetchSources();
   };
 
   const handleDelete = async (wikiId: string, name: string) => {
@@ -598,6 +529,7 @@ export function useWikiSources() {
       okText: t('wiki.detail.uploaded.ok'),
       cancelText: t('wiki.detail.uploaded.cancel'),
     });
+    if (activeTeamId !== prevTeamIdRef.current) return;
     if (shouldIngest) {
       void handleIngest(wikiId);
     } else {
@@ -607,6 +539,7 @@ export function useWikiSources() {
 
   const handleUploadMdBatch = async () => {
     if (!activeTeamId || !selectedWikiId) return;
+    if (lock.current || runningWikiIds.has(selectedWikiId)) return;
     const valid = mdDocs.filter((d) => d.filename.trim() && d.content.trim());
     if (valid.length === 0) return;
     if (uploadInFlightRef.current) return;
@@ -657,7 +590,7 @@ export function useWikiSources() {
   >({});
 
   const handleBatchUpload = async () => {
-    if (!activeTeamId || !selectedWikiId || pendingFiles.length === 0) return;
+    if (!activeTeamId || !selectedWikiId || pendingFiles.length === 0 || lock.current || runningWikiIds.has(selectedWikiId)) return;
     if (uploadInFlightRef.current) return;
     uploadInFlightRef.current = true;
     setSubmitting(true);
@@ -812,8 +745,8 @@ export function useWikiSources() {
     setGraphData,
     graphLoading,
     setGraphLoading,
-    ingestState,
-    setIngestState,
+    paused,
+    resumeChecks: () => setPaused(false),
     selectedPage,
     setSelectedPage,
     readContent,
@@ -866,7 +799,6 @@ export function useWikiSources() {
     filteredPages,
     edgeCount,
     runningWikiIds,
-    hasManualIngestState,
     displayIngestState,
     ingestBusy,
     displayContent,

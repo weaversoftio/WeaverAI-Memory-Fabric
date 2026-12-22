@@ -1,3 +1,4 @@
+import { elapsed } from '../utils/ingestion';
 import { useEffect, useState } from 'react';
 import { publicWikiSource, wikiText } from '@/lib/wiki-document';
 /**
@@ -5,14 +6,23 @@ import { publicWikiSource, wikiText } from '@/lib/wiki-document';
  * All data and callbacks come from the object returned by useWikiSources; the component only renders.
  */
 import { useTranslation } from 'react-i18next';
-import { Alert, Button, Card, Input, MetricsBoard, Modal, Progress, SearchBox, StatusTip, TabPanel, Tabs, Tag, Text } from '@/components/ui';
-import { ArrowLeftIcon, AttachIcon, LibraryIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, CloseCircleIcon, CloseIcon, FileIcon, LayersIcon as ArchitectureIcon, LoadingIcon, SearchIcon, StarIcon } from '@/components/ui/icons';
+import { Alert, Button, Card, Input, MetricsBoard, Modal, SearchBox, StatusTip, TabPanel, Tabs, Tag, Text } from '@/components/ui';
+import { ArrowLeftIcon, AttachIcon, LibraryIcon, ChartBarIcon, CheckIcon, CloseIcon, FileIcon, LayersIcon as ArchitectureIcon, LoadingIcon, SearchIcon, StarIcon } from '@/components/ui/icons';
 import { knowledgeApi } from '@/lib/api/knowledge-api';
 import { feedback } from '@/lib/feedback';
 import { WIKI_ALLOWED_FILE_RE, TYPE_COLORS, TYPE_COLOR_FALLBACK, type DetailTab } from '../constants/wiki-constants';
 import { WikiStatusBadge } from './wiki-ui';
 import { GraphTabContent, PagesTabContent } from './wiki-detail-components';
 import type { WikiSourcesStore } from '../hooks/useWikiSources';
+
+function ElapsedTime({ start }: { start?: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <span>Elapsed {elapsed(start ?? now, now)}</span>;
+}
 
 export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
   const { t } = useTranslation();
@@ -30,7 +40,6 @@ export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
     handleIngest,
     ingestBusy,
     displayIngestState,
-    setIngestState,
     activeTab,
     setActiveTab,
     pages,
@@ -104,6 +113,7 @@ export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
             <div className="_wiki-detail-header-actions">
               <Button
                 type="text"
+                disabled={displayIngestState.active || submitting}
                 onClick={() => {
                   setShowAddDoc(true);
                   setAddDocTab('file');
@@ -115,13 +125,13 @@ export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
                 type="primary"
                 onClick={() => handleIngest(selectedWikiId)}
                 disabled={ingestBusy}
-                loading={ingestBusy && displayIngestState.wiki === wikiName}
+                loading={displayIngestState.active && !store.paused}
               >
-                {ingestBusy && displayIngestState.wiki === wikiName ? (
+                {displayIngestState.active && !store.paused ? (
                   t('wiki.detail.processing')
                 ) : (
                   <>
-                    <StarIcon size={14} /> {t('wiki.action.ingest')}
+                    <StarIcon size={14} /> {displayIngestState.error ? 'Retry' : t('wiki.action.ingest')}
                   </>
                 )}
               </Button>
@@ -133,78 +143,37 @@ export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
         </Card.Body>
       </Card>
 
-      {(displayIngestState.active || displayIngestState.log.length > 0) &&
-        displayIngestState.wiki === wikiName && (
-          <Card className="_wiki-detail-ingest-card">
-            <Card.Body>
-              <div className="_wiki-detail-ingest">
-                <div className="_wiki-detail-ingest-head">
-                  <Text className="_wiki-detail-ingest-title">
-                    {displayIngestState.active ? (
-                      <LoadingIcon size={14} />
-                    ) : (
-                      <CheckCircleIcon size={14} />
-                    )}{' '}
-                    {t('wiki.detail.ingestTitle', { name: displayIngestState.wiki })}
-                  </Text>
-                  {!displayIngestState.active && (
-                    <Button
-                      type="text"
-                      onClick={() => setIngestState((state) => ({ ...state, log: [] }))}
-                    >
-                      {t('wiki.detail.clear')}
-                    </Button>
-                  )}
-                </div>
-                {displayIngestState.total > 0 && (
-                  <>
-                    <Progress
-                      percent={Math.round(
-                        (displayIngestState.done / displayIngestState.total) * 100,
-                      )}
-                    />
-                    <div className="_wiki-detail-ingest-meta">
-                      <Text theme="label">{displayIngestState.detail}</Text>
-                      <Text theme="label">
-                        {displayIngestState.done}/{displayIngestState.total}
-                      </Text>
-                    </div>
-                    {displayIngestState.checkCount > 0 && (
-                      <Text theme="label">
-                        {t('wiki.detail.queryCount', { count: displayIngestState.checkCount })}
-                        {displayIngestState.lastCheckedAt
-                          ? t('wiki.detail.lastQuery', { time: displayIngestState.lastCheckedAt })
-                          : ''}
-                      </Text>
-                    )}
-                  </>
-                )}
-                {displayIngestState.active && displayIngestState.currentFile && (
-                  <Text theme="label" className="_wiki-detail-ingest-file">
-                    <FileIcon size={12} /> {displayIngestState.currentFile}
-                  </Text>
-                )}
-                {displayIngestState.log.length > 0 && (
-                  <div className="_wiki-detail-ingest-log">
-                    {displayIngestState.log.map((item, index) => (
-                      <div key={`${item.file}-${index}`} className="_wiki-detail-ingest-log-item">
-                        {item.status === 'done' ? (
-                          <CheckCircleIcon size={12} />
-                        ) : (
-                          <CloseCircleIcon size={12} />
-                        )}
-                        <span className="_wiki-detail-ingest-log-file">{item.file}</span>
-                        {item.error && (
-                          <span className="_wiki-detail-ingest-log-error">{item.error}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+      {displayIngestState.active ? (
+        <Card className="_wiki-detail-ingest-card">
+          <Card.Body>
+            <div className="_wiki-detail-ingest">
+              <div className="_wiki-detail-ingest-head">
+                <Text className="_wiki-detail-ingest-title">
+                  {!store.paused && <LoadingIcon size={14} />} {displayIngestState.stage}
+                </Text>
+                <ElapsedTime start={displayIngestState.started} />
               </div>
-            </Card.Body>
-          </Card>
-        )}
+              <div className="_wiki-detail-ingest-meta" role="status">
+                {displayIngestState.counts && (
+                  <span>Documents ingested: {displayIngestState.counts.ingested} of {displayIngestState.counts.total}
+                    {displayIngestState.counts.failed > 0 && ' / Failed: ' + displayIngestState.counts.failed}
+                  </span>
+                )}
+                <span>Wiki pages: {displayIngestState.pageCount ?? pages.length}</span>
+              </div>
+              {store.paused ? (
+                <div>Automatic checks paused. Extraction may still be running.{' '}
+                  <Button onClick={store.resumeChecks}>Check status</Button>
+                </div>
+              ) : <Text theme="weak">{displayIngestState.interrupted
+                ? 'Connection interrupted. Checking again shortly.'
+                : 'Counts update when documents or pages are saved. This view refreshes automatically.'}</Text>}
+            </div>
+          </Card.Body>
+        </Card>
+      ) : displayIngestState.error ? (
+        <Alert type="error">{displayIngestState.error}</Alert>
+      ) : null}
 
       <Tabs
         activeId={activeTab}

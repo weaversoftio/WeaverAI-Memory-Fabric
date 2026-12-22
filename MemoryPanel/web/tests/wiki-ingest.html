@@ -1,0 +1,67 @@
+<!doctype html>
+<title>Wiki ingestion regression checks</title>
+<body>Running</body>
+<script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {useWikiSources} from '../src/pages/WikiPage/hooks/useWikiSources';
+import {elapsed, failureHint, startIngestion} from '../src/pages/WikiPage/utils/ingestion';
+import {knowledgeApi} from '@/lib/api/knowledge-api';
+const assert = (x, reason) => { if (!x) throw Error(reason); };
+const wait = async check => {
+  const until = Date.now()+12000;
+  while (!check()) {
+    if (Date.now()>until) throw Error('Timed out: '+check);
+    await new Promise(r=>setTimeout(r,50));
+  }
+};
+try {
+  const wiki = {wiki_id:'demo', name:'Demo', team_id:'test', status:'draft', page_count:0};
+  let requests=0, pages=[], files=[], graphCalls=0, offline=false;
+  const api = knowledgeApi.wiki;
+  Object.assign(api, {
+    teamAssets: async()=>[{...wiki}],
+    get:async()=>{if(offline)throw Error('offline');return {...wiki}},
+    rawList:async()=>({files}),
+    graph:async()=>{graphCalls++;return {nodes:[],edges:[]}},
+    pages:async()=>pages,
+    ingest:async()=>{requests++; wiki.status='processing';wiki.internal_status='ingesting'}
+  });
+  let ui;
+  function Tester(){ui=useWikiSources();return null}
+  const root=createRoot(document.createElement('div'));
+  root.render(React.createElement(Tester));
+  await wait(()=>ui?.sources.length);
+  ui.openDetail('demo');
+  await wait(()=>ui.selectedWikiId==='demo');
+  await ui.handleIngest('demo');
+  await wait(()=>ui.displayIngestState.error);
+  assert(!requests && !ui.displayIngestState.error.includes('.md'),'empty Wiki');
+  files=[{filename:'sample.pdf.txt',size:123,status:'uploaded'}];
+  await Promise.all([ui.handleIngest('demo'),ui.handleIngest('demo')]);
+  await wait(()=>ui.displayIngestState.counts?.total===1);
+  assert(requests===1 && ui.displayIngestState.counts.ingested===0,'single submission');
+  await startIngestion(api,'demo',()=>true);
+  assert(requests===1,'existing job rejoined');
+  pages=[{title:'first',type:'page'}];
+  files[0].status='ingested';
+  await wait(()=>ui.displayIngestState.pageCount===1);
+  assert(ui.displayIngestState.counts.ingested===1,'live document counts');
+  wiki.status='failed'; wiki.sync_error='Invalid API key: private';
+  await wait(()=>!ui.ingestBusy && ui.displayIngestState.error);
+  assert(!ui.displayIngestState.error.includes('private'),'provider errors are private');
+  await ui.handleIngest('demo');
+  await wait(()=>ui.displayIngestState.active);
+  offline=true;
+  await wait(()=>ui.paused);
+  offline=false;
+  const before=graphCalls;
+  wiki.status='ready';wiki.page_count=2;pages=[...pages,{title:'second',type:'page'}];
+  ui.resumeChecks();
+  await wait(()=>!ui.ingestBusy && ui.pages.length===2);
+  assert(requests===2 && graphCalls>before && ui.sources[0].status==='ready','retry and refresh');
+  assert(elapsed(1000,126000)==='2:05' && failureHint('429').includes('quota'),'time and error hints');
+  root.unmount();
+  console.log('RESULT=PASS'); document.body.textContent='PASS';
+} catch(error){ console.log('RESULT=FAIL '+error.stack); document.body.textContent='FAIL '+error.stack; }
+</script>
