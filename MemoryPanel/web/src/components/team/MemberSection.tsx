@@ -4,7 +4,8 @@
  * AddMemberDialog / CreatedUserKeyModal - dialogs for adding an existing user / creating a new user.
  */
 
-import { useEffect, useState } from 'react';
+import { addMembers } from './addMembers';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Copy, Dropdown, Form, Input, List, Modal, Segment, Select, Switch, Tag } from '@/components/ui';
 import { useTranslation } from 'react-i18next';
 import { AddIcon, MoreIcon } from '@/components/ui/icons';
@@ -321,13 +322,18 @@ export function AddMemberDialog({
   // user/create requires system_admin permission (see docs/api/metadata-api.md section 1.4),
   // non-global admins calling it always get 403 - so the "create user" option is hidden here, rather than failing after the user acts.
   const canCreateUser = _globalAdmin;
+  const [selection, setSelection] = useState<string[]>([]);
+  const [completed, setCompleted] = useState<string[]>([]);
   const [manual, setManual] = useState(false);
   const [accounts, setAccounts] = useState<{ value: string; text: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const usePicker = _globalAdmin && !manual;
-  const excluded = new Set([currentUser, team.owner_user_id, ...team.members.map(m => m.user_id)]);
+  const excluded = new Set([...completed, currentUser, team.owner_user_id, ...team.members.map(m => m.user_id)]);
   const options = accounts.filter(account => !excluded.has(account.value));
+
+  const chosen = options.filter(o => selection.includes(o.value));
+  const selectedIds = chosen.map(o => o.value);
 
   useEffect(() => {
     if (!_globalAdmin || mode !== 'existing' || manual) return;
@@ -350,6 +356,37 @@ export function AddMemberDialog({
   }, [_globalAdmin, mode, manual]);
 
 
+
+  // Invalidating clears activeTeam and unmounts the dialog. Keep partial results until close.
+  const refreshOnClose = useRef(false);
+  useEffect(() => () => {
+    if (refreshOnClose.current) invalidateBackendCache();
+  }, []);
+
+  async function submitSelection() {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const members = await membersApi.list(team.team_id);
+      const result = await addMembers(selectedIds, new Set(members.map(m => m.user_id)),
+        id => membersApi.add(team.team_id, { user_id: id, role }));
+      const summary = result.added.length + ' added' +
+        (result.skipped ? ', ' + result.skipped + ' already on this team' : '');
+      refreshOnClose.current = true;
+      if (result.failed.length) {
+        setCompleted(prev => [...prev, ...selectedIds.filter(id => !result.failed.includes(id))]);
+        setSelection(result.failed);
+        setError(summary + '. Could not confirm ' + result.failed.length + '. Retry the remaining selection.');
+      } else {
+        feedback.notify.success(summary);
+        onClose();
+      }
+    } catch {
+      setError('Could not verify current membership. Refresh the team and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function submitExisting() {
     const id = userId.trim();
@@ -424,14 +461,15 @@ export function AddMemberDialog({
 
   const canSubmit =
     mode === 'existing'
-      ? userId.trim().length > 0 && (!usePicker || (!loading && options.some(o => o.value === userId)))
+      ? (usePicker ? !loading && chosen.length > 0 : userId.trim().length > 0)
       : newUsername.trim().length > 0 &&
         /^[A-Za-z0-9_]+$/.test(newUsername.trim()) &&
         (!customKeyEnabled || customKey.trim().length > 0);
 
   async function handleSubmit() {
     if (submitting || !canSubmit) return;
-    if (mode === 'existing') await submitExisting();
+    if (mode === 'existing' && usePicker) await submitSelection();
+    else if (mode === 'existing') await submitExisting();
     else await submitNew();
   }
 
@@ -440,11 +478,12 @@ export function AddMemberDialog({
       visible
       caption={<>{t('addMember.caption', { name: team.name })}<Tag size="sm">{team.team_id}</Tag></>}
       size="m"
-      onClose={onClose}
+      onClose={() => { if (!submitting) onClose(); }}
       disableEscape={submitting}
     >
       <Modal.Body>
         {!canGrantAdmin && <Alert type="info">{t('addMember.adminOnlyHint')}</Alert>}
+        <fieldset disabled={submitting} style={{ border: 0, minWidth: 0, padding: 0, margin: 0 }}>
         <Form>
       <Form.Item label={t('addMember.mode')}>
         {canCreateUser ? (
@@ -452,6 +491,7 @@ export function AddMemberDialog({
             value={mode}
             onChange={(v) => {
               setMode(v as 'existing' | 'new');
+              setSelection([]);
               setUserId('');
               setError(null);
               if (v === 'new') setRole('member');
@@ -469,7 +509,7 @@ export function AddMemberDialog({
       </Form.Item>
 
       {mode === 'existing' ? (
-        <Form.Item label={usePicker ? 'Existing user *' : t('addMember.userId')}>
+        <Form.Item label={usePicker ? 'Existing users *' : t('addMember.userId')}>
           <div>
             {usePicker ? (
               <>
@@ -478,15 +518,30 @@ export function AddMemberDialog({
                   matchButtonWidth
                   size="full"
                   options={options}
-                  value={userId}
+                  selectedValues={selectedIds}
+                  button={chosen.length ? chosen.length + ' selected' : undefined}
                   disabled={submitting || loading || !options.length}
-                  onChange={id => { setUserId(id); setError(null); }}
+                  onChange={id => {
+                    setSelection(prev => prev.includes(id) ? prev.filter(v => v !== id) : [...prev, id]);
+                    setError(null);
+                  }}
                   placeholder={loading ? 'Loading users…' : failed ? 'Unable to load users' :
-                    options.length ? 'Choose a user' : 'No more users to add'}
+                    options.length ? 'Choose one or more users' : 'No more users to add'}
                 />
+                {chosen.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: 112, overflowY: 'auto', marginTop: 8 }}>
+                    {chosen.map(o => (
+                      <Button key={o.value} type="weak" aria-label={'Remove ' + o.text}
+                        onClick={() => { setSelection(prev => prev.filter(id => id !== o.value)); setError(null); }}>
+                        {o.text} ×
+                      </Button>
+                    ))}
+                    <Button type="link" onClick={() => { setSelection([]); setError(null); }}>Clear all</Button>
+                  </div>
+                )}
                 <div className="_memory-field-hint">
                   {failed ? 'Enter a user ID below, or reopen this dialog to retry.' :
-                    'Search by username or user ID. Current team members are excluded.'}
+                    'Search by username or ID. The same team role applies to everyone selected.'}
                 </div>
               </>
             ) : (
@@ -508,6 +563,7 @@ export function AddMemberDialog({
             {_globalAdmin && (
               <Button type="link" disabled={submitting} onClick={() => {
                 setManual(!manual);
+                setSelection([]);
                 setUserId('');
                 setError(null);
               }}>
@@ -602,10 +658,11 @@ export function AddMemberDialog({
       </Form.Item>
           {error && <Form.Item><Alert type="error">{error}</Alert></Form.Item>}
         </Form>
+        </fieldset>
       </Modal.Body>
       <Modal.Footer>
         <Button type="primary" onClick={() => void handleSubmit()} disabled={!canSubmit || submitting} loading={submitting}>
-          {mode === 'existing' ? t('addMember.existing.submit') : t('addMember.new.submit')}
+          {mode === 'existing' && usePicker && chosen.length > 1 ? 'Add ' + chosen.length + ' members' : mode === 'existing' ? t('addMember.existing.submit') : t('addMember.new.submit')}
         </Button>
         <Button onClick={onClose} disabled={submitting}>{t('addMember.cancel')}</Button>
       </Modal.Footer>

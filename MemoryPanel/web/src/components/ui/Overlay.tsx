@@ -292,6 +292,8 @@ export interface SelectOption {
 
 export interface SelectProps {
   value?: string;
+  /** Controlled multi-selection. onChange reports the toggled option. */
+  selectedValues?: readonly string[];
   onChange?: (value: string, context: ChangeContext & { option?: SelectOption }) => void;
   options?: SelectOption[];
   appearance?: 'default' | 'button' | 'link' | 'filter' | 'pure';
@@ -315,6 +317,7 @@ export interface SelectProps {
 }
 
 export function Select({
+  selectedValues,
   value,
   onChange,
   options = [],
@@ -361,8 +364,14 @@ export function Select({
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [active, open]);
 
+  const isSelected = (id: string) => selectedValues ? selectedValues.includes(id) : id === value;
+
   const pick = (o: SelectOption, e?: React.SyntheticEvent) => {
-    if (o.disabled) return;
+    if (disabled || o.disabled) return;
+    if (selectedValues) {
+      onChange?.(o.value, { event: e, option: o });
+      return;
+    }
     setOpen(false);
     if (o.value !== value) onChange?.(o.value, { event: e, option: o });
   };
@@ -448,19 +457,19 @@ export function Select({
               />
             </div>
           )}
-          <ul ref={listRef} role="listbox" tabIndex={-1} className="wf-list wf-list--option wf-select-box__list">
+          <ul ref={listRef} role="listbox" aria-multiselectable={selectedValues ? true : undefined} tabIndex={-1} className="wf-list wf-list--option wf-select-box__list">
             {visible.length === 0 && <li className="wf-select-box__empty">{t('ui.empty')}</li>}
             {visible.map((o, i) => (
               <li
                 key={o.value}
                 role="option"
                 data-index={i}
-                aria-selected={o.value === value}
+                aria-selected={isSelected(o.value)}
                 aria-disabled={o.disabled || undefined}
                 title={o.tooltip}
                 className={cn(
                   'wf-list__item is-interactive',
-                  o.value === value && 'is-selected',
+                  isSelected(o.value) && 'is-selected',
                   i === active && 'is-active',
                   o.disabled && 'is-disabled',
                 )}
@@ -468,7 +477,7 @@ export function Select({
                 onClick={(e) => pick(o, e)}
               >
                 <span className="wf-list__text">{o.text ?? o.value}</span>
-                {o.value === value && <Check className="wf-list__check" size={14} aria-hidden />}
+                {isSelected(o.value) && <Check className="wf-list__check" size={14} aria-hidden />}
               </li>
             ))}
           </ul>
