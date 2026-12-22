@@ -17,6 +17,8 @@ export const usersApi = {
   /** List users with pagination; pass { username } for an exact match or { user_ids } to filter */
   list: (params?: { username?: string; user_ids?: string[] }) => metaListAll<PublicUser>('user/list', { ...params }),
 
+  directory: () => metaListAll<PublicUser>('user/list', { include_bootstrap: true }),
+
   /** User details */
   get: (userId: string) => metaPost<PublicUser>('user/get', { user_id: userId }),
 

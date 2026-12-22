@@ -104,6 +104,7 @@ export const userSetTypeSchema = z.object({
 });
 export const userListSchema = z
   .object({
+    include_bootstrap: z.boolean().optional(),
     team_id: nonEmpty.optional(),
     user_ids: z.array(nonEmpty).max(100).optional(),
     username: z.string().min(1).optional(),

@@ -1,3 +1,4 @@
+import { PermissionsPage } from '@/pages/PermissionsPage';
 /**
  * Route table definition
  *
@@ -28,6 +29,7 @@ export const routes: RouteObject[] = [
       { path: 'skills', element: <SkillsPage /> },
       { path: 'memory', element: <ChatMemoryPage /> },
       { path: 'analytics', element: <AnalyticsPage /> },
+      { path: 'permissions', element: <PermissionsPage /> },
       { path: 'team/members', element: <MembersPage /> },
       { path: 'team/agents', element: <AgentsPage /> },
       { path: 'team/api-keys', element: <ApiKeysPage /> },

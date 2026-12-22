@@ -1,0 +1,14 @@
+.permissions-panel { background:white; border:1px solid #dce4f1; border-radius:12px; padding:22px; color:#142342; font-size:14px; }
+.permissions-panel header { display:flex; align-items:center; flex-wrap:wrap; gap:16px; }
+.permissions-panel header > :last-child { margin-left:auto; }
+.permissions-panel h2 { margin:0; font-size:20px; }
+.permissions-panel p { margin:12px 0 20px; line-height:1.6; color:#475976; }
+.permissions-panel [role=alert] { color:#ad2532; }
+.permissions-panel input[type=search] { width:min(310px,100%); padding:9px 12px; border:1px solid #bac9de; border-radius:7px; }
+.permissions-scroll { overflow:auto; margin-top:18px; max-height:65vh; }
+.permissions-panel table { width:100%; border-collapse:collapse; text-align:left; }
+.permissions-panel th { position:sticky; top:0; background:#f4f7fc; z-index:1; }
+.permissions-panel th, .permissions-panel td { padding:12px; border-bottom:1px solid #e5ebf5; }
+.permissions-panel tr > :last-child { text-align:right; white-space:nowrap; }
+.permissions-panel small { display:block; margin-top:4px; color:#546685; }
+.permissions-panel b { color:#164fbd; font-weight:500; }

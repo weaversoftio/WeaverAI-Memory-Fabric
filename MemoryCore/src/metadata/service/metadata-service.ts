@@ -658,7 +658,7 @@ export class MetadataService {
   }
 
   async listUsersForCaller(
-    input: { team_id?: string } & UserListFilter,
+    input: { team_id?: string; include_bootstrap?: boolean } & UserListFilter,
     ctx: V3AuthContext,
     pagination: PaginationParams,
   ): Promise<PaginatedResult<UserPublic>> {
@@ -670,7 +670,10 @@ export class MetadataService {
         throw new MetadataError("missing_team_id", "team_id is required for non-system-admin callers");
       }
       const page = await this.store.listUsers(pagination, storeFilter);
-      const items = filterVisibleUsers(page.items, ctx);
+      // Only the instance-wide admin directory may opt into the protected account.
+      const items = input.include_bootstrap
+        ? page.items.map(user => ({ ...toPublicUser(user, ctx), user_type: user.user_type }))
+        : filterVisibleUsers(page.items, ctx);
       return formatListResult({ items, total: page.total }, pagination);
     }
 

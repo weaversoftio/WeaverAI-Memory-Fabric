@@ -1,3 +1,4 @@
+import { ShieldCheck } from 'lucide-react';
 /**
  * Menu metadata - extracted from App.tsx
  *
@@ -13,6 +14,7 @@ export type PageId =
   | 'code'
   | 'skills'
   | 'chat_memory'
+  | 'permissions'
   | 'team_members'
   | 'team_agents'
   | 'api_keys'
@@ -41,6 +43,7 @@ export function usePageMeta(): Record<PageId, PageMeta> {
     code:            { id: 'code',            label: t('menu.code'), desc: t('menu.desc.code'), group: t('menu.group.assets'), order: 3 },
     skills:          { id: 'skills',          label: t('menu.skills'), desc: t('menu.desc.skills'), group: t('menu.group.assets'), order: 4 },
     chat_memory:     { id: 'chat_memory',     label: t('menu.chat_memory'), desc: t('menu.desc.chat_memory'), group: t('menu.group.assets'), order: 5 },
+    permissions: { id: 'permissions', label: t('menu.permissions'), group: t('menu.group.organization'), order: 3 },
     team_members:    { id: 'team_members',    label: t('menu.team_members'), desc: t('menu.desc.team_members'), group: t('menu.group.organization'), order: 0 },
     team_agents:     { id: 'team_agents',     label: t('menu.team_agents'), desc: t('menu.desc.team_agents'), group: t('menu.group.organization'), order: 1 },
     api_keys:        { id: 'api_keys',        label: t('menu.api_keys'), desc: t('menu.desc.api_keys'), group: t('menu.group.organization'), order: 2 },
@@ -54,6 +57,7 @@ export const GROUP_ORDER_KEYS = ['workbench', 'observability', 'organization', '
 export const ITEM_ICON: Record<PageId, JSX.Element> = {
   workbench_board: <DashboardIcon size={16} />,
   analytics: <AnalyticsIcon size={16} />,
+  permissions: <ShieldCheck size={16} />,
   team_members: <UserIcon size={16} />,
   team_agents: <TeamIcon size={16} />,
   api_keys: <LockIcon size={16} />,

@@ -10,6 +10,7 @@ export const enUS = {
   'menu.code': 'Code_Graph',
   'menu.skills': 'Skills',
   'menu.chat_memory': 'Chat_Memory',
+  'menu.permissions': 'Permissions',
   'menu.team_members': 'Members',
   'menu.team_agents': 'Agents',
   'menu.api_keys': 'API Key',

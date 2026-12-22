@@ -285,7 +285,7 @@ Agent memory doesn't have a settled standard yet. Bug reports, documentation, be
 ---
 ## Roadmap
 
-[Memory Fabric v0.2.1 release notes](./RELEASES/v0.2.1.md) cover Wiki extraction progress and recovery. See the [feature guide](./FEATURES.md) for configuration.
+[Memory Fabric v0.2.2 release notes](./RELEASES/v0.2.2.md) cover the Permissions panel and instance administrator roles. See the [feature guide](./FEATURES.md) for configuration.
 
 👉 See the full plan in [**ROADMAP.md**](./ROADMAP.md).
 
