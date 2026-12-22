@@ -336,6 +336,7 @@ export default function TeamManagementPanel({
       )}
       {showAddMember && activeTeam && (
         <AddMemberDialog
+          key={activeTeam.team_id}
           team={activeTeam}
           onClose={() => setShowAddMember(false)}
           onCreatedUser={setCreatedUserKeyInfo}

@@ -1,7 +1,7 @@
 description: "WeaverAI Memory Fabric — reusable agent memory and context recipes for coding agents. Control panel plus an OpenAI/Anthropic-compatible proxy that agents point their base URL at; memory-core stays internal. SQLite on two PVCs, LLM via LiteLLM."
 
 app_name: "Agent Memory"
-version: "0.2.2"
+version: "0.2.3"
 has_ui: true
 
 # WARNING: never use the bash colon-dash or colon-question forms for any var
@@ -27,15 +27,15 @@ vars:
     required: true
   IMAGE_CORE:
     description: "memory-core image (immutable tag or digest)"
-    default: "zot.platform.weaversoft.io/apps/weaverai-memory-fabric-core:0.2.2"
+    default: "zot.platform.weaversoft.io/apps/weaverai-memory-fabric-core:0.2.3"
     required: true
   IMAGE_HUB:
     description: "memory-hub image (immutable tag or digest)"
-    default: "zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:0.2.2"
+    default: "zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:0.2.3"
     required: true
   IMAGE_PROXY:
     description: "memory-proxy image (immutable tag or digest)"
-    default: "zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:0.2.2"
+    default: "zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:0.2.3"
     required: true
   LLM_BASE_URL:
     description: "OpenAI-compatible endpoint for memory extraction, wiki/codegraph and proxied agent traffic"

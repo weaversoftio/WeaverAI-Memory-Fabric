@@ -2,9 +2,9 @@
 # overrides these at install time with $VARS from pipeline.yaml.
 
 images:
-  core: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-core:0.2.2
-  hub: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:0.2.2
-  proxy: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:0.2.2
+  core: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-core:0.2.3
+  hub: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:0.2.3
+  proxy: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:0.2.3
   pullPolicy: IfNotPresent   # tags are immutable per build
 
 # One OpenAI-compatible endpoint for everything: memory extraction (core),

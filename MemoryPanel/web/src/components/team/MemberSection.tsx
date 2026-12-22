@@ -321,6 +321,33 @@ export function AddMemberDialog({
   // user/create requires system_admin permission (see docs/api/metadata-api.md section 1.4),
   // non-global admins calling it always get 403 - so the "create user" option is hidden here, rather than failing after the user acts.
   const canCreateUser = _globalAdmin;
+  const [manual, setManual] = useState(false);
+  const [accounts, setAccounts] = useState<{ value: string; text: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const usePicker = _globalAdmin && !manual;
+  const excluded = new Set([currentUser, team.owner_user_id, ...team.members.map(m => m.user_id)]);
+  const options = accounts.filter(account => !excluded.has(account.value));
+
+  useEffect(() => {
+    if (!_globalAdmin || mode !== 'existing' || manual) return;
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    setAccounts([]);
+    void usersApi.list().then(users => {
+      if (cancelled) return;
+      setAccounts(users.filter(user => user.user_type !== 'system_admin').map(user => ({
+        value: user.user_id,
+        text: user.username ? user.username + ' (' + user.user_id + ')' : user.user_id,
+      })).sort((a, b) => a.text.localeCompare(b.text)));
+    }).catch(() => {
+      if (!cancelled) setFailed(true);
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [_globalAdmin, mode, manual]);
 
 
 
@@ -397,12 +424,13 @@ export function AddMemberDialog({
 
   const canSubmit =
     mode === 'existing'
-      ? userId.trim().length > 0
+      ? userId.trim().length > 0 && (!usePicker || (!loading && options.some(o => o.value === userId)))
       : newUsername.trim().length > 0 &&
         /^[A-Za-z0-9_]+$/.test(newUsername.trim()) &&
         (!customKeyEnabled || customKey.trim().length > 0);
 
   async function handleSubmit() {
+    if (submitting || !canSubmit) return;
     if (mode === 'existing') await submitExisting();
     else await submitNew();
   }
@@ -424,6 +452,7 @@ export function AddMemberDialog({
             value={mode}
             onChange={(v) => {
               setMode(v as 'existing' | 'new');
+              setUserId('');
               setError(null);
               if (v === 'new') setRole('member');
             }}
@@ -440,8 +469,28 @@ export function AddMemberDialog({
       </Form.Item>
 
       {mode === 'existing' ? (
-        <Form.Item label={t('addMember.userId')}>
+        <Form.Item label={usePicker ? 'Existing user *' : t('addMember.userId')}>
           <div>
+            {usePicker ? (
+              <>
+                <Select
+                  searchable
+                  matchButtonWidth
+                  size="full"
+                  options={options}
+                  value={userId}
+                  disabled={submitting || loading || !options.length}
+                  onChange={id => { setUserId(id); setError(null); }}
+                  placeholder={loading ? 'Loading users…' : failed ? 'Unable to load users' :
+                    options.length ? 'Choose a user' : 'No more users to add'}
+                />
+                <div className="_memory-field-hint">
+                  {failed ? 'Enter a user ID below, or reopen this dialog to retry.' :
+                    'Search by username or user ID. Current team members are excluded.'}
+                </div>
+              </>
+            ) : (
+              <>
             <Input
               autoFocus
               size="full"
@@ -454,6 +503,17 @@ export function AddMemberDialog({
               placeholder={t('addMember.userId.placeholder')}
             />
             <div className="_memory-field-hint">{t('addMember.userId.hint')}</div>
+              </>
+            )}
+            {_globalAdmin && (
+              <Button type="link" disabled={submitting} onClick={() => {
+                setManual(!manual);
+                setUserId('');
+                setError(null);
+              }}>
+                {manual ? 'Choose from existing users' : 'Enter user ID instead'}
+              </Button>
+            )}
           </div>
         </Form.Item>
       ) : (
