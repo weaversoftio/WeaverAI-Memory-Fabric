@@ -12,6 +12,8 @@
 import { tool, jsonSchema } from "ai";
 import type { StorageAdapter } from "../../core/storage/adapter.js";
 
+import { checkSceneSize, SCENE_BYTES } from "../../core/scene/scene-policy.js";
+
 const TAG = "[memory-wamf] [storage-tools]";
 
 interface Logger {
@@ -101,6 +103,9 @@ export function createStorageTools(
         const key = resolveStorageKey(prefix, args.path);
         if (!key) return JSON.stringify({ error: `Path "${args.path}" escapes workspace boundary.` });
         try {
+          if (prefix === "scene_blocks/" && Buffer.byteLength(args.content) > SCENE_BYTES) {
+            checkSceneSize(args.content, Buffer.byteLength(await storage.readFile(key) ?? ""));
+          }
           await storage.writeFile(key, args.content);
           logger?.debug?.(`${TAG} write: "${args.path}" → ${Buffer.byteLength(args.content, "utf8")} bytes`);
           return JSON.stringify({ success: true });
@@ -144,6 +149,7 @@ export function createStorageTools(
             return JSON.stringify({ error: `File not found: ${args.path}` });
           }
           let content = existing;
+          const previousBytes = Buffer.byteLength(content);
           for (const edit of args.edits) {
             if (!edit.oldText) return JSON.stringify({ error: "oldText cannot be empty." });
             if (!content.includes(edit.oldText)) {
@@ -154,6 +160,7 @@ export function createStorageTools(
             // special patterns -- `$'` (matched substring's suffix) duplicates the rest
             // of the file on every edit, growing scene blocks exponentially.
             content = content.replace(edit.oldText, () => edit.newText);
+            if (prefix === "scene_blocks/") checkSceneSize(content, previousBytes);
           }
           await storage.writeFile(key, content);
           logger?.debug?.(

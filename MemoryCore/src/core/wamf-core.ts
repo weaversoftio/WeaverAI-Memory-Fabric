@@ -743,7 +743,7 @@ export class WamfCore {
     this.scheduler.setPersister(createPersister(this.dataDir, this.logger, this.storage));
 
     // L2 runner
-    this.scheduler.setL2Runner(async (sessionKey: string, cursor?: string) => {
+    this.scheduler.setL2Runner(async (sessionKey: string, cursor?: string, saveProgress?: (cursor: string) => Promise<void>) => {
       const l2Runner = createL2Runner({
         pluginDataDir: this.dataDir,
         cfg: this.cfg,
@@ -754,7 +754,7 @@ export class WamfCore {
         llmRunner: l2l3LlmRunner,
         storage: this.storage,
       });
-      return l2Runner(sessionKey, cursor);
+      return l2Runner(sessionKey, cursor, saveProgress);
     });
 
     // L3 runner
@@ -1091,7 +1091,10 @@ export class WamfCore {
   /**
    * Run L2 scene extraction using an externally provided Store.
    */
-  async runL2WithStore(sessionKey: string, store: IMemoryStore, storage?: StorageAdapter, cursor?: string): Promise<{ creditUsed: number; skipped: boolean }> {
+  async runL2WithStore(
+    sessionKey: string, store: IMemoryStore, storage?: StorageAdapter, cursor?: string,
+    saveProgress?: (cursor: string) => Promise<void>,
+  ): Promise<{ creditUsed: number; skipped: boolean; latestCursor?: string }> {
     const useStandaloneRunner = this.cfg.llm.enabled || this.hostAdapter.hostType !== "openclaw";
     const openclawConfig = (!useStandaloneRunner && this.hostAdapter.hostType === "openclaw")
       ? (this.hostAdapter as { getOpenClawConfig?(): unknown }).getOpenClawConfig?.()
@@ -1125,11 +1128,11 @@ export class WamfCore {
       llmRunner,
       storage: storage ?? this.getStorage(),
     });
-    const runnerResult = await runner(sessionKey, cursor);
+    const runnerResult = await runner(sessionKey, cursor, saveProgress);
     const creditUsed: number = (llmRunner as any)?.accumulatedCredit ?? 0;
     // L2 runner returns undefined when no new L1 records, or { skipped: true } on empty extraction
     const skipped = (runnerResult === undefined && creditUsed === 0) || (runnerResult?.skipped === true);
-    return { creditUsed, skipped };
+    return { creditUsed, skipped, latestCursor: runnerResult?.latestCursor };
   }
 
   /**

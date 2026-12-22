@@ -1,0 +1,53 @@
+<!doctype html>
+<title>Memory Fabric import checks</title>
+<body>Running</body>
+<script type="module">
+import { ZipWriter, BlobWriter, TextReader } from '@zip.js/zip.js';
+import { skillFiles } from '../src/lib/bounded-archive';
+import { wikiText, publicWikiSource } from '../src/lib/wiki-document';
+
+async function archive(name, files) {
+  const zip = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
+  for (const [path, text] of Object.entries(files)) await zip.add(path, new TextReader(text));
+  return new File([await zip.close()], name);
+}
+async function rejected(promise) {
+  try { await promise; } catch { return; }
+  throw new Error('Expected a rejection');
+}
+function verify(condition, label) {
+  if (!condition) throw new Error(label);
+}
+try {
+  const files = await skillFiles(await archive('demo.zip', {'demo/SKILL.md':'demo', 'demo/files/info.txt':'first'}));
+  verify(files.length === 2 && files[1].webkitRelativePath === 'demo/files/info.txt', 'resource path');
+  await rejected(skillFiles(await archive('bad.zip', {'SKILL.md':'one','second/SKILL.md':'two'})));
+  await rejected(skillFiles(await archive('bad.zip', {'SKILL.md':'one','../escape':'bad'})));
+  await rejected(skillFiles(await archive('bad.zip', {'SKILL.md':'one','.env':'private'})));
+  await rejected(publicWikiSource('http://localhost/file.md'));
+  await rejected(publicWikiSource('https://raw.githubusercontent.com.example.invalid/a/b/c/file.md'));
+  await rejected(publicWikiSource('https://raw.githubusercontent.com/a/b/c/file.md?token=private'));
+  const docs = [
+    ['test.docx', {'word/document.xml':'<doc><p><t>Example</t></p></doc>'}],
+    ['test.pptx', {'ppt/slides/slide1.xml':'<slide><p><t>Example</t></p></slide>'}],
+    ['test.xlsx', {'xl/sharedStrings.xml':'<sst><si><t>Example</t></si></sst>',
+      'xl/worksheets/sheet1.xml':'<sheet><row><c t="s"><v>0</v></c></row></sheet>'}]
+  ];
+  for (const [name, entries] of docs) verify((await wikiText(await archive(name, entries))).trim() === 'Example', name);
+  await rejected(wikiText(await archive('bad.docx', {'word/document.xml':'<!DOCTYPE a><a/>'})));
+  const stream = 'BT /F1 12 Tf 40 80 Td (Example) Tj ET';
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream'];
+  let pdf = '%PDF-1.4\n';
+  let table = 'xref\n0 6\n0000000000 65535 f \n';
+  objects.forEach((obj, i) => {
+    table += String(pdf.length).padStart(10, '0') + ' 00000 n \n';
+    pdf += (i+1) + ' 0 obj\n' + obj + '\nendobj\n';
+  });
+  pdf += table + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF';
+  verify((await wikiText(new File([pdf], 'sample.pdf'))).trim() === 'Example', 'PDF text');
+  document.body.textContent = 'PASS';
+} catch (error) { document.body.textContent = 'FAIL ' + error.stack; }
+</script>

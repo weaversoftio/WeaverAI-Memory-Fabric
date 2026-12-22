@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { publicWikiSource, wikiText } from '@/lib/wiki-document';
 /**
  * WikiDetailView - Wiki detail view (four Tabs: overview / graph / pages / search + add-document Modal).
  * All data and callbacks come from the object returned by useWikiSources; the component only renders.
@@ -14,6 +16,10 @@ import type { WikiSourcesStore } from '../hooks/useWikiSources';
 
 export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
   const { t } = useTranslation();
+  const [sourceUrl, setSource] = useState('');
+  const [preview, setPreview] = useState('');
+  const [reading, setReading] = useState(false);
+  useEffect(() => { setPreview(''); setSource(''); }, [store.showAddDoc, store.selectedWikiId]);
   const {
     sources,
     selectedWikiId,
@@ -467,13 +473,32 @@ export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
                       if (allowed.length > 0) setPendingFiles((prev) => [...prev, ...allowed]);
                     }}
                   >
-                    <Text theme="weak">{t('wiki.detail.dropzone')}</Text>
+                    <Text theme="weak">Choose or drop Markdown, text, DOCX, XLSX, PPTX or PDF files. Documents are imported as text.</Text>
                   </div>
+                  <input type="url" placeholder="https://raw.githubusercontent.com/..." aria-label="Public GitHub document"
+                    value={sourceUrl} onChange={e => setSource(e.target.value)} />
+                  <Button disabled={reading || submitting || !sourceUrl} onClick={async () => {
+                    setReading(true);
+                    try {
+                      const file = await publicWikiSource(sourceUrl);
+                      setPendingFiles(prev => [...prev, file]);
+                      setSource('');
+                    } catch { feedback.notify.error('Use a public raw GitHub Markdown or text URL, up to 2 MB.'); }
+                    finally { setReading(false); }
+                  }}>Add public document</Button>
+                  {preview && <div><Button onClick={() => setPreview('')}>Close preview</Button>
+                    <pre style={{ maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{preview}</pre></div>}
                   {pendingFiles.length > 0 && (
                     <div className="_wiki-detail-upload-files">
                       {pendingFiles.map((f, i) => (
                         <div key={i} className="_wiki-detail-upload-file">
                           <span className="_wiki-detail-upload-file-name">{f.name}</span>
+                          <Button disabled={reading || submitting} onClick={async () => {
+                            setReading(true);
+                            try { setPreview((await wikiText(f)).slice(0, 12000)); }
+                            catch { feedback.notify.error('Cannot preview this document. Check its size and format.'); }
+                            finally { setReading(false); }
+                          }}>Preview text</Button>
                           <span className="_wiki-detail-upload-file-size">
                             {(f.size / 1024).toFixed(1)}K
                           </span>
@@ -583,7 +608,7 @@ export function WikiDetailView({ store }: { store: WikiSourcesStore }) {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".md,.txt,.markdown"
+              accept=".md,.txt,.markdown,.docx,.pptx,.xlsx,.pdf"
               multiple
               className="_wiki-detail-hidden-input"
               onChange={(e) => {

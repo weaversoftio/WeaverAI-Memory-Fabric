@@ -1,5 +1,5 @@
 /**
- * ImportSkillDialog - dialog for importing a Skill. Only two import methods are supported:
+ * ImportSkillDialog - dialog for importing a Skill. Supports ZIP archives and the following import methods:
  *
  *   1. Directory import (directory)
  *      The user picks a local directory; the frontend splits its Files into a "main file" (SKILL.md,
@@ -37,7 +37,7 @@ import { FolderOpenIcon } from '@/components/ui/icons';
 import i18n from '@/i18n';
 import '../styles/import-skill-dialog.css';
 
-type Mode = 'directory' | 'session';
+type Mode = 'zip' | 'directory' | 'session';
 
 /**
  * Read a File as base64. Used for binary/executable resources where we
@@ -139,6 +139,8 @@ export default function ImportSkillDialog(props: {
   userId: string;
 }) {
   const [mode, setMode] = useState<Mode>('directory');
+  const [archives, setArchives] = useState<File[]>([]);
+  const [report, setReport] = useState<string[]>([]);
   const [pickedFiles, setPickedFiles] = useState<File[]>([]);
   // session-import: the user pastes the skill/extract endpoint input (containing a messages array).
   // The server-side LLM summarizes the skill name / description / content from messages by itself.
@@ -253,46 +255,76 @@ export default function ImportSkillDialog(props: {
       }
 
       // ==== Directory import: use v3 create + files/write ====
-      if (!partition?.mainFile) {
-        throw new Error(partition?.warning ?? t('importSkill.error.noMainFile'));
+      async function upload(partition: ReturnType<typeof partitionFiles> | null) {
+        if (!partition?.mainFile) {
+          throw new Error(partition?.warning ?? t('importSkill.error.noMainFile'));
+        }
+        const rawContent = await readAsUtf8(partition.mainFile);
+        const content = mode === 'zip' ? rawContent.replace(/\r\n/g, '\n') : rawContent;
+        const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+        const nameMatch = fmMatch?.[1].match(/^name:\s*(.+)$/m);
+        const name = nameMatch?.[1].trim().replace(/^["']|["']$/g, '') || partition.skillName || '';
+        if (mode === 'zip' && !/^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$/.test(name)) {
+          throw new Error('Invalid skill name.');
+        }
+        if (!name) {
+          throw new Error(t('importSkill.error.noName'));
+        }
+        const resourceFiles: { path: string; file: File; isBinary: boolean }[] = partition.resources.map(
+          ({ path, file }) => ({ path, file, isBinary: mode === 'zip' ? file.type === 'application/octet-stream' : !looksLikeText(file) }),
+        );
+
+        // Make sure content starts with `---\n` (required by the v3 frontmatter format).
+        const safeContent = content.trimStart().startsWith('---') ? content : `---\nname: ${name}\n---\n\n${content}`;
+
+        // Resource files are persisted together with create in one go (single version v1).
+        // Fix: the original implementation was create(resources=[] -> v1) + files/write(-> v2) in two steps,
+        // so any imported skill with resources became v2 as soon as it was persisted (version semantics were confused).
+        // v3 create itself supports a resources array; merging into one call guarantees a new skill = v1.
+        const resources: SkillResourcePayload[] = resourceFiles.length > 0
+          ? await Promise.all(
+              resourceFiles.map(async ({ path, file, isBinary }) =>
+                isBinary
+                  ? { path, content: await readAsBase64(file), encoding: 'base64' as const }
+                  : { path, content: await readAsUtf8(file), encoding: 'utf-8' as const },
+              ),
+            )
+          : [];
+
+        await createSkill({
+          user_id: props.userId,
+          team_id: props.teamId,
+          agent_id: agentId || props.userId, // v3 requires agent_id: use the selected one in fixed mode, otherwise fall back to userId
+          name,
+          content: safeContent,
+          resources: resources.length ? resources : undefined,
+        });
+
+        return { name, resourceFiles };
       }
-      const content = await readAsUtf8(partition.mainFile);
-      const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-      const nameMatch = fmMatch?.[1].match(/^name:\s*(.+)$/m);
-      const name = nameMatch?.[1].trim().replace(/^["']|["']$/g, '') || partition.skillName || '';
-      if (!name) {
-        throw new Error(t('importSkill.error.noName'));
+      if (mode === 'zip') {
+        if (archives.length > 20) throw new Error('Select up to 20 archives.');
+        const { skillFiles } = await import('@/lib/bounded-archive');
+        const lines: string[] = [];
+        const seen = new Set<string>();
+        setReport([]);
+        for (const file of archives) {
+          try {
+            if (seen.has(file.name)) {
+              lines.push(file.name + ' - skipped duplicate filename');
+              continue;
+            }
+            seen.add(file.name);
+            const { name } = await upload(partitionFiles(await skillFiles(file)));
+            lines.push(file.name + ' - imported ' + name);
+          } catch {
+            lines.push(file.name + ' - failed. Check the archive, name and access permissions.');
+          } finally { setReport([...lines]); }
+        }
+        setArchives([]);
+        return;
       }
-      const resourceFiles: { path: string; file: File; isBinary: boolean }[] = partition.resources.map(
-        ({ path, file }) => ({ path, file, isBinary: !looksLikeText(file) }),
-      );
-
-      // Make sure content starts with `---\n` (required by the v3 frontmatter format).
-      const safeContent = content.trimStart().startsWith('---') ? content : `---\nname: ${name}\n---\n\n${content}`;
-
-      // Resource files are persisted together with create in one go (single version v1).
-      // Fix: the original implementation was create(resources=[] -> v1) + files/write(-> v2) in two steps,
-      // so any imported skill with resources became v2 as soon as it was persisted (version semantics were confused).
-      // v3 create itself supports a resources array; merging into one call guarantees a new skill = v1.
-      const resources: SkillResourcePayload[] = resourceFiles.length > 0
-        ? await Promise.all(
-            resourceFiles.map(async ({ path, file, isBinary }) =>
-              isBinary
-                ? { path, content: await readAsBase64(file), encoding: 'base64' as const }
-                : { path, content: await readAsUtf8(file), encoding: 'utf-8' as const },
-            ),
-          )
-        : [];
-
-      await createSkill({
-        user_id: props.userId,
-        team_id: props.teamId,
-        agent_id: agentId || props.userId, // v3 requires agent_id: use the selected one in fixed mode, otherwise fall back to userId
-        name,
-        content: safeContent,
-        resources: resources.length ? resources : undefined,
-      });
-
+      const { name, resourceFiles } = await upload(partition);
       setResult(t('importSkill.result.directory', { name, count: resourceFiles.length }));
       setTimeout(() => props.onImported(), 800);
     } catch (err) {
@@ -335,17 +367,28 @@ export default function ImportSkillDialog(props: {
         </Form>
       )}
 
-      {/* Mode tabs: keep only directory (directory import) / session (session import) */}
+
       <Segment
         className="_memory-isd-mode-segment"
         value={mode}
         onChange={(v) => setMode(v as Mode)}
         options={[
+          { value: 'zip', text: 'ZIP archives' },
           { value: 'directory', text: t('importSkill.mode.directory') },
           { value: 'session', text: t('importSkill.mode.session') },
         ]}
       />
 
+      {mode === 'zip' && <div className="_memory-isd-label"
+        onDragOver={e => e.preventDefault()}
+        onDrop={e => { e.preventDefault(); if (!submitting) setArchives(Array.from(e.dataTransfer.files)); }}>
+        <p>Choose or drop up to 20 trusted ZIP files, each containing one SKILL.md. Review scripts before importing.</p>
+        <input type="file" multiple accept=".zip" disabled={submitting}
+          onChange={e => { setArchives(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+        <p>{archives.map(file => file.name).join(', ')}</p>
+        {report.map((line, i) => <div key={i}>{line}</div>)}
+        {report.length > 0 && <Button disabled={submitting} onClick={props.onImported}>Done</Button>}
+      </div>}
       {mode === 'directory' && (
         <div className="_memory-isd-section">
           <div className="_memory-isd-label">{t('importSkill.directory.label')}</div>
@@ -445,7 +488,7 @@ export default function ImportSkillDialog(props: {
           onClick={() => void submit()}
           disabled={
             submitting
-            || (mode === 'directory' ? !partition?.mainFile : !sessionPayload.trim())
+            || (mode === 'zip' ? !archives.length : mode === 'directory' ? !partition?.mainFile : !sessionPayload.trim())
             || (props.target === 'fixed' && !selectedAgentId)
           }
           title={props.target === 'fixed' && !selectedAgentId ? t('importSkill.error.noAgentHint') : ''}

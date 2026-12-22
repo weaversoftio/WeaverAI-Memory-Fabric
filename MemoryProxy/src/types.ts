@@ -396,7 +396,7 @@ export interface ProxyConfig {
   server: {
     host: string; // default: "0.0.0.0"
     port: number; // default: 8096
-    /** Upstream forward timeout in ms. 0 = no timeout. Default: 600_000 (10 min). */
+    /** Upstream forward timeout in ms. 0 = no timeout. Default: 3_600_000 (60 min). */
     forwardTimeoutMs?: number;
   };
   upstream: {

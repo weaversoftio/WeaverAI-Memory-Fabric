@@ -1,3 +1,4 @@
+import { tracedFetch } from "./session/model-trace.js";
 /**
  * Anthropic Messages API handler.
  * Supports /v1/messages endpoint with streaming (SSE) and non-streaming modes.
@@ -453,7 +454,7 @@ async function forwardWithRetry(
     });
   }
   try {
-    upstreamResp = await fetch(target.url, {
+    upstreamResp = await tracedFetch("anthropic", rateLimitContext?.instanceId, sessionKeyForDebug, target.url, {
       method: "POST",
       headers: upstreamHeaders,
       body: JSON.stringify(upstreamBody),
@@ -494,7 +495,7 @@ async function forwardWithRetry(
           protocol: "anthropic",
         });
       }
-      upstreamResp = await fetch(target.retryTarget.url, {
+      upstreamResp = await tracedFetch("anthropic", rateLimitContext?.instanceId, sessionKeyForDebug, target.retryTarget.url, {
         method: "POST",
         headers: retryHeaders,
         body: JSON.stringify(originalBody),
@@ -1446,7 +1447,7 @@ export async function handleAnthropicMessages(
   const retryBody = sanitizeThinkingBlocks(body).body;
 
   // ── Forward to upstream (with automatic retry if configured) ──────────────
-  const forwardTimeoutMs = config.server.forwardTimeoutMs ?? 600_000;
+  const forwardTimeoutMs = config.server.forwardTimeoutMs ?? 3_600_000;
   pipe.forwardStart();
   let upstreamResp: Response;
   let retried = false;

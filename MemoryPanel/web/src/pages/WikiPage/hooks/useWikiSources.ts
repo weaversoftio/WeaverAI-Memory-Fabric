@@ -1,3 +1,4 @@
+import { wikiFilename, wikiText } from '@/lib/wiki-document';
 /**
  * useWikiSources -- all state and data logic for the Wiki assets page.
  * The component layer keeps only JSX rendering; state / data logic lives here.
@@ -660,20 +661,28 @@ export function useWikiSources() {
     if (uploadInFlightRef.current) return;
     uploadInFlightRef.current = true;
     setSubmitting(true);
-    if (!(await confirmOverwrite(pendingFiles.map((file) => file.name)))) {
+    if (new Set(pendingFiles.map(file => wikiFilename(file).toLowerCase())).size !== pendingFiles.length) {
+      feedback.notify.error('Remove duplicate document names before uploading.');
+      uploadInFlightRef.current = false;
+      setSubmitting(false);
+      return;
+    }
+    if (!(await confirmOverwrite(pendingFiles.map(wikiFilename)))) {
       uploadInFlightRef.current = false;
       setSubmitting(false);
       return;
     }
     setUploadProgress(Object.fromEntries(pendingFiles.map((f) => [f.name, 'pending'])));
-    // Upload all files concurrently
-    const results = await Promise.allSettled(
-      pendingFiles.map(async (f) => {
-        const content = await f.text();
-        await knowledgeApi.wiki.upload({ teamId: activeTeamId, wikiId: selectedWikiId, filename: f.name, content });
+    // Parse one document at a time to bound memory usage.
+    const results: PromiseSettledResult<void>[] = [];
+    for (const f of pendingFiles) {
+      try {
+        const content = await wikiText(f);
+        await knowledgeApi.wiki.upload({ teamId: activeTeamId, wikiId: selectedWikiId, filename: wikiFilename(f), content });
         setUploadProgress((prev) => ({ ...prev, [f.name]: 'done' }));
-      }),
-    );
+        results.push({ status: 'fulfilled', value: undefined });
+      } catch (reason) { results.push({ status: 'rejected', reason }); }
+    }
     uploadInFlightRef.current = false;
     setSubmitting(false);
     const failed = results.filter((r) => r.status === 'rejected').length;

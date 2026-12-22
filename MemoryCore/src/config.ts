@@ -53,6 +53,9 @@ export interface ExtractionConfig {
 export interface PersonaConfig {
   /** Trigger persona generation every N new memories (default: 50) */
   triggerEveryN: number;
+  /** Soft limits per L2 batch. Equal update timestamps stay together. */
+  l2MaxRecordsPerRun?: number;
+  l2MaxCharsPerRun?: number;
   /** Max scene blocks (default: 20) */
   maxScenes: number;
   /** Persona backup count (default: 3) */
@@ -539,6 +542,8 @@ export function parseConfig(raw: Record<string, unknown> | undefined): MemoryWam
     },
     persona: {
       triggerEveryN: num(personaGroup, "triggerEveryN") ?? 50,
+      l2MaxRecordsPerRun: Math.max(1, num(personaGroup, "l2MaxRecordsPerRun") ?? 200),
+      l2MaxCharsPerRun: Math.max(1, num(personaGroup, "l2MaxCharsPerRun") ?? 60_000),
       maxScenes: num(personaGroup, "maxScenes") ?? 15,
       backupCount: num(personaGroup, "backupCount") ?? 3,
       sceneBackupCount: num(personaGroup, "sceneBackupCount") ?? 10,

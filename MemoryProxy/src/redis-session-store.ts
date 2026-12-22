@@ -13,6 +13,7 @@
  */
 
 import Redis from "ioredis";
+import { installOfflineGrace, redisRecoveryOptions } from "./db/redis-recovery.js";
 import type { RedisConfig } from "./types.js";
 import { log } from "./report/log.js";
 
@@ -44,12 +45,7 @@ export class RedisSessionStore implements SessionStore {
 
     if (config.url) {
       this.client = new Redis(config.url, {
-        lazyConnect: true,
-        maxRetriesPerRequest: 1,
-        retryStrategy: (times) => {
-          if (times > 3) return null; // Stop retrying after 3 attempts
-          return Math.min(times * 500, 2000);
-        },
+        ...redisRecoveryOptions(),
       });
     } else {
       this.client = new Redis({
@@ -57,23 +53,18 @@ export class RedisSessionStore implements SessionStore {
         port: config.port || 6379,
         password: config.password || undefined,
         db: config.db ?? 0,
-        lazyConnect: true,
-        maxRetriesPerRequest: 1,
-        retryStrategy: (times) => {
-          if (times > 3) return null;
-          return Math.min(times * 500, 2000);
-        },
+        ...redisRecoveryOptions(),
       });
     }
 
-    this.client.on("connect", () => {
+    installOfflineGrace(this.client);
+    this.client.on("ready", () => {
       this.connected = true;
       log.info("redis.connected", { keyPrefix: this.keyPrefix });
     });
 
-    this.client.on("error", (err) => {
-      this.connected = false;
-      log.warn("redis.error", { error: String(err) });
+    this.client.on("error", () => {
+      log.warn("redis.error", { retrying: true });
     });
 
     this.client.on("close", () => {
@@ -81,9 +72,7 @@ export class RedisSessionStore implements SessionStore {
     });
 
     // Initiate connection
-    this.client.connect().catch((err) => {
-      log.warn("redis.connect_failed", { error: String(err) });
-    });
+    void this.client.connect().catch(() => { /* retryStrategy owns recovery */ });
   }
 
   private buildKey(key: string): string {
@@ -294,7 +283,8 @@ export class RedisSessionStore implements SessionStore {
   /** Gracefully close the Redis connection. */
   async close(): Promise<void> {
     try {
-      await this.client.quit();
+      if (this.connected) await this.client.quit();
+      else this.client.disconnect();
     } catch {
       this.client.disconnect();
     }

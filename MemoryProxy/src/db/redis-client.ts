@@ -6,6 +6,7 @@
  * and they should use their SQLite / Null fallback.
  */
 import Redis from "ioredis";
+import { installOfflineGrace, redisRecoveryOptions } from "./redis-recovery.js";
 import type { RedisConfig } from "../types.js";
 
 let _client: Redis | null = null;
@@ -18,12 +19,7 @@ export function getRedisClient(config: RedisConfig): Redis | null {
   try {
     if (config.url) {
       _client = new Redis(config.url, {
-        lazyConnect: true,
-        maxRetriesPerRequest: 1,
-        retryStrategy: (times: number) => {
-          if (times > 3) return null;
-          return Math.min(times * 500, 2000);
-        },
+        ...redisRecoveryOptions(),
       });
     } else {
       _client = new Redis({
@@ -31,25 +27,14 @@ export function getRedisClient(config: RedisConfig): Redis | null {
         port: config.port || 6379,
         password: config.password || undefined,
         db: config.db ?? 0,
-        lazyConnect: true,
-        maxRetriesPerRequest: 1,
-        retryStrategy: (times: number) => {
-          if (times > 3) return null;
-          return Math.min(times * 500, 2000);
-        },
+        ...redisRecoveryOptions(),
       });
     }
 
-    _client.on("error", () => {
-      _failed = true;
-    });
-
-    // Fire connect — won't throw thanks to lazyConnect
-    _client.connect().catch(() => {
-      _failed = true;
-      _client = null;
-    });
-
+    installOfflineGrace(_client);
+    // Keep the same client through initial failures so existing callers recover.
+    _client.on("error", () => { /* command failures reach callers */ });
+    void _client.connect().catch(() => { /* retryStrategy owns recovery */ });
     return _client;
   } catch {
     _failed = true;

@@ -155,8 +155,7 @@ export class SkillInjector implements InjectionHook {
   anchor: AnchorTarget = { slot: "skills", relation: "before" };
   priority: HookPriority = HOOK_PRIORITY.SKILL;
   description = "Inject agent-owned cloud skills via /v3/skill/listing before <agent_skills>.";
-  /** Listing result is stable for the session. */
-  cacheStrategy: CacheStrategy = "session_init";
+  cacheStrategy: CacheStrategy = process.env.WAMF_DYNAMIC_SKILLS === "1" ? "none" : "session_init";
 
   constructor(
     private config: SkillInjectorConfig,
@@ -193,12 +192,13 @@ export class SkillInjector implements InjectionHook {
       agent_id?: string;
       space_id?: string;
     } | undefined;
-    // No search query on the live path — core will route to mode=full.
+    // Per-turn retrieval stays inside the existing team and agent listing endpoint.
+    const query = this.cacheStrategy === "none" ? turnSkillQuery(ctx.messages) : undefined;
     return this.renderListingBlocks({
       team_id: session?.team_id,
       agent_id: session?.agent_id,
       space_id: session?.space_id,
-      query: undefined,
+      query,
       trigger: "execute",
     });
   }
@@ -260,7 +260,7 @@ export class SkillInjector implements InjectionHook {
     console.log(
       `${TAG} ${trigger} team=${team_id} agent=${agent_id}`
         + ` space=${space_id ?? "(none)"} serviceId=${serviceId ?? "(fallback config)"}`
-        + ` query=${JSON.stringify(query?.slice(0, 80) ?? null)}`,
+        + ` queryLength=${query?.length ?? 0}`,
     );
 
     let result: ListingResult;
@@ -299,4 +299,12 @@ export class SkillInjector implements InjectionHook {
       },
     }];
   }
+}
+
+export function turnSkillQuery(messages: AgentContext["messages"]) {
+  const last = [...messages].reverse().find(m => m.role === "user");
+  const text = last?.blocks.filter(b => b.type === "text").map(b => b.content).join(" ").slice(0, 4096);
+  const words = (text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u)
+    .filter(word => word.length >= 3 && word.length <= 32 && !/\d/.test(word));
+  return [...new Set(words)].slice(0, 24).join(" ") || undefined;
 }

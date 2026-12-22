@@ -9,6 +9,7 @@ const HELP_TEXT = `## Supported mem: commands
 
 | Command | What it does |
 |------|------|
+| mem:default-save / default-lock / default-unlock / default-clear | Manage the default team, agent and task for new sessions when enabled |
 | \`mem:session-reset\` | Reset this session's Team / Agent / Task binding and open the selection again right away |
 | \`mem:sync\` | Refresh all asset injections for this session (Skill / memory / Knowledge / Task & Agent descriptions) |
 | \`mem:create-skill [prompt]\` | Archive this conversation as a Skill, extracted in the background |

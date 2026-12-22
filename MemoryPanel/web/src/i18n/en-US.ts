@@ -337,7 +337,7 @@ export const enUS = {
   'wiki.detail.upload.confirm': 'Confirm Upload',
   'wiki.detail.md.add': '+ Add Entry',
   'wiki.detail.md.pending': '{{count}} pending upload',
-  'wiki.detail.ignored': 'Ignored {{count}} non-Markdown files (only .md/.txt/.markdown supported)',
+  'wiki.detail.ignored': 'Ignored {{count}} unsupported files. Choose Markdown, TXT, DOCX, XLSX, PPTX or PDF.',
   'wiki.detail.overwrite.title': 'Detected {{count}} files with the same name',
   'wiki.detail.overwrite.desc': 'Continuing will overwrite existing content: {{files}}',
   'wiki.detail.overwrite.ok': 'Overwrite & Upload',

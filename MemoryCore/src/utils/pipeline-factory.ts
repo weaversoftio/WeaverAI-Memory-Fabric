@@ -45,6 +45,8 @@ import {
   diffStoreBinding,
   type Manifest,
 } from "./manifest.js";
+import { conversationTime } from "../core/record/event-time.js";
+import { processSceneBatches } from "../core/scene/scene-policy.js";
 import { SceneExtractor } from "../core/scene/scene-extractor.js";
 import { PersonaTrigger } from "../core/persona/persona-trigger.js";
 import { PersonaGenerator } from "../core/persona/persona-generator.js";
@@ -720,7 +722,8 @@ export function createL2Runner(opts: {
   const { pluginDataDir, cfg, openclawConfig, vectorStore, logger, instanceId, llmRunner, storage, checkpointLock } = opts;
   let profileBaseline = new Map<string, { version: number; contentMd5: string; createdAtMs: number }>();
 
-  return async (sessionKey: string, cursor?: string) => {
+  type SceneRecords = Array<{ content: string; created_at: string; event_time: string; id: string; updatedAt: string; teamId?: string; userId?: string; agentId?: string; sessionId?: string; taskId?: string }>;
+  return async (sessionKey: string, cursor?: string, saveProgress?: (cursor: string) => Promise<void>) => {
     const profileFilter = parseProfileL2Key(sessionKey);
     logger.debug?.(
       `${TAG} [L2] session=${sessionKey}, profile=${profileFilter ? buildIsolationScope(profileFilter) : "(legacy-session)"}, updatedAfter=${cursor ?? "(full)"}`,
@@ -731,7 +734,7 @@ export function createL2Runner(opts: {
       return;
     }
 
-    let records: Array<{ content: string; created_at: string; id: string; updatedAt: string; teamId?: string; userId?: string; agentId?: string; sessionId?: string; taskId?: string }>;
+    let records: SceneRecords;
 
     if (vectorStore && !vectorStore.isDegraded()) {
       const { queryMemoryRecords } = await import("../core/record/l1-reader.js");
@@ -760,6 +763,7 @@ export function createL2Runner(opts: {
       records = memRecords.map((r) => ({
         content: r.content,
         created_at: r.createdAt,
+        event_time: conversationTime(r.timestamps, r.createdAt),
         id: r.id,
         updatedAt: r.updatedAt,
         teamId: r.teamId,
@@ -777,6 +781,10 @@ export function createL2Runner(opts: {
       return;
     }
 
+    return processSceneBatches(records, cfg.persona, processBatch, saveProgress);
+  };
+
+  async function processBatch(records: SceneRecords) {
     const grouped = new Map<string, typeof records>();
     for (const record of records) {
       const key = buildIsolationScope(record);
@@ -823,9 +831,11 @@ export function createL2Runner(opts: {
         traceContext: { teamId: ctx.teamId, userId: ctx.userId, agentId: ctx.agentId, sessionId: ctx.sessionId },
       });
 
+      groupRecords.sort((a, b) => (Date.parse(a.event_time) || 0) - (Date.parse(b.event_time) || 0));
       const memories = groupRecords.map((r) => ({
         content: r.content,
         created_at: r.created_at,
+        event_time: r.event_time,
         id: r.id,
       }));
 
@@ -841,7 +851,9 @@ export function createL2Runner(opts: {
         layer: "l2",
       }));
       const extractResult = await extractor.extract(memories);
-      if (!(extractResult.success && extractResult.memoriesProcessed > 0)) continue;
+      if (!extractResult.success || extractResult.memoriesProcessed !== memories.length) {
+        throw new Error("L2 extraction incomplete. Cursor unchanged for this batch.");
+      }
       if (extractResult.emptyExtraction) {
         anyEmptyExtraction = true;
         logger.warn(`${TAG} [L2] Extraction produced no file changes (empty run), skipping checkpoint increment`);
@@ -929,13 +941,8 @@ export function createL2Runner(opts: {
       processedTotal += extractResult.memoriesProcessed;
     }
 
-    if (processedTotal > 0) {
-      const latestCursor = records.reduce((latest, r) => r.updatedAt > latest ? r.updatedAt : latest, "");
-      logger.debug?.(`${TAG} [L2] Extraction complete: processed=${processedTotal}, latestCursor=${latestCursor}`);
-      return { latestCursor: latestCursor || undefined };
-    }
-    if (anyEmptyExtraction) return { skipped: true };
-  };
+    return !anyEmptyExtraction && processedTotal === records.length;
+  }
 }
 
 // ============================

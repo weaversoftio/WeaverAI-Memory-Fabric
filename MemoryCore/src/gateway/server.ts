@@ -2859,14 +2859,11 @@ export class WamfGateway {
           }
         }
 
-        // Read L2 cursor from session state (l2_last_extraction_time)
-        // This ensures L2 only processes L1 records created after the last extraction.
+        // Older deployments stored only the completion time. Prefer the processed record cursor.
         let cursor: string | undefined;
         if (gateway.stateBackend) {
           const state = await gateway.stateBackend.getSessionState(instanceId, task.sessionId, teamId, agentId);
-          if (state?.l2_last_extraction_time) {
-            cursor = state.l2_last_extraction_time;
-          }
+          cursor = state?.last_extraction_updated_time || state?.l2_last_extraction_time || undefined;
         }
 
         if (signal?.aborted) throw signal.reason ?? new Error("executeL2: aborted before LLM");
@@ -2885,7 +2882,14 @@ export class WamfGateway {
           } catch { /* ok */ }
         }
 
-        const result = await core.runL2WithStore(task.sessionId, store, storage ?? undefined, cursor);
+        const result = await core.runL2WithStore(task.sessionId, store, storage ?? undefined, cursor, async completed => {
+          if (signal?.aborted) throw signal.reason ?? new Error("L2 cancelled before checkpoint");
+          await gateway.stateBackend?.updateSessionState(instanceId, task.sessionId, {
+            last_extraction_updated_time: completed,
+          }, teamId, agentId);
+        });
+        // Commit the final cursor only after the worker schedules L3.
+        if (result.latestCursor) (task as TaskPayload & { _l2Cursor?: string })._l2Cursor = result.latestCursor;
 
         // Mark task as skipped if L2 had no new records to process
         if (result.skipped) {

@@ -1,3 +1,4 @@
+import { tracedFetch } from "./session/model-trace.js";
 /**
  * Codex Responses API handler.
  *
@@ -1136,7 +1137,7 @@ async function forwardToUpstream(
 
   let upstreamResp: Response;
   try {
-    upstreamResp = await fetch(upstreamUrl, {
+    upstreamResp = await tracedFetch("responses", archiveCtx?.spaceId ?? extractSpaceIdFromPath(c.req.path) ?? undefined, archiveCtx?.sessionKey ?? lf?.sessionId, upstreamUrl, {
       method: "POST",
       headers: upstreamHeaders,
       body: JSON.stringify(body),

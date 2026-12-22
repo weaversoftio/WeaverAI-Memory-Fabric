@@ -1,3 +1,4 @@
+import { tracedFetch } from "./session/model-trace.js";
 /** Core request handler: intercept → forward → parse usage → log. */
 
 import type { Context } from "hono";
@@ -386,7 +387,7 @@ async function forwardWithRetry(
     });
   }
   try {
-    upstreamResp = await fetch(target.url, fetchOpts);
+    upstreamResp = await tracedFetch("openai", rateLimitContext?.instanceId, sessionKeyForDebug, target.url, fetchOpts);
   } catch (err: unknown) {
     if (err instanceof DOMException && err.name === "TimeoutError") {
       pipe.error("FORWARD", `Timeout after ${forwardTimeoutMs / 1000}s`);
@@ -431,7 +432,7 @@ async function forwardWithRetry(
       if (forwardTimeoutMs > 0) {
         retryFetchOpts.signal = AbortSignal.timeout(forwardTimeoutMs);
       }
-      upstreamResp = await fetch(target.retryTarget.url, retryFetchOpts);
+      upstreamResp = await tracedFetch("openai", rateLimitContext?.instanceId, sessionKeyForDebug, target.retryTarget.url, retryFetchOpts);
       if (upstreamResp.ok) {
         pipe.info("RETRY_SUCCESS", `Retry returned ${upstreamResp.status}`);
       } else {
@@ -1562,7 +1563,7 @@ export async function handleChatCompletions(
   }
 
   // ── Forward to upstream (with automatic retry if configured) ──────────────
-  const forwardTimeoutMs = config.server.forwardTimeoutMs ?? 600_000;
+  const forwardTimeoutMs = config.server.forwardTimeoutMs ?? 3_600_000;
   // Pass target.url so the FORWARD log reflects the actual per-agent upstream
   // (otherwise it prints the global default and misleads triage).
   pipe.forwardStart(target.url);

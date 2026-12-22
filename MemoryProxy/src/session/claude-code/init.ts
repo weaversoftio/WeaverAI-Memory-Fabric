@@ -1,3 +1,4 @@
+import { defaultFor } from "../default-binding.js";
 /**
  * Claude Code Session Initialization -- state machine entry.
  *
@@ -761,11 +762,14 @@ async function handleSessionInitInner(
     }
 
     // ── Header-driven pre-selection: skip forms when identity is provided ──
-    if (presetIdentity && config.headerAutoSelect?.enabled) {
+    const saved = !presetIdentity && !state?.resetFlow && userKey
+      ? await defaultFor(spaceId, userId, teams) : undefined;
+    if (saved) presetIdentity = saved;
+    if (presetIdentity && (saved || config.headerAutoSelect?.enabled)) {
       const pr = resolvePresetIdentity(teams, presetIdentity);
 
       if (pr.hadMismatch) {
-        if (config.headerAutoSelect.onMismatch === "bypass") {
+        if (config.headerAutoSelect?.onMismatch === "bypass") {
           console.warn(`[session-init:cc] session=${compositeKey} preset mismatch → bypass`);
           await store.set(compositeKey, {
             status: "initialized",

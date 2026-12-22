@@ -7,7 +7,7 @@ import type { CostGuardConfig, ProxyConfig, RawYamlConfig } from "./types.js";
 const DEFAULT_UPSTREAM = "https://llm-upstream.example.com/v2/chat/completions";
 
 export const DEFAULT_CONFIG: ProxyConfig = {
-  server: { host: "0.0.0.0", port: 8096, forwardTimeoutMs: 600_000 },
+  server: { host: "0.0.0.0", port: 8096, forwardTimeoutMs: 3_600_000 },
   upstream: { url: DEFAULT_UPSTREAM, apiKey: "", agents: {} },
   log: {
     file: "",

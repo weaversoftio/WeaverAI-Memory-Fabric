@@ -15,6 +15,7 @@ export const memoryPromptCreateSchema = z.strictObject({
   name: nameSchema,
   layer: promptLayerSchema,
   prompt: promptSchema,
+  mode: z.enum(["append", "replace"]).optional(),
 });
 
 export const memoryPromptUpdateSchema = z.strictObject({

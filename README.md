@@ -285,7 +285,7 @@ Agent memory doesn't have a settled standard yet. Bug reports, documentation, be
 ---
 ## Roadmap
 
-Current release is **v2.0.0**. Next up (**v2.0.1**): zero-config cold start, faster Wiki generation, user/team custom prompts, Skill export, and Codex (IDE Plan mode) support.
+[Memory Fabric v0.2.0 release notes](./RELEASES/v0.2.0.md) cover document imports, skill selection and memory processing. See the [feature guide](./FEATURES.md) for configuration.
 
 👉 See the full plan in [**ROADMAP.md**](./ROADMAP.md).
 

@@ -9,8 +9,8 @@ import type { WikiDetail } from '@/lib/api/knowledge-api';
 export type { SubView, ViewMode, StatusFilter } from '@/lib/asset-common';
 export { formatShortTime } from '@/lib/asset-common';
 
-/** Wiki allows uploading only Markdown-type files (.md / .markdown / .txt). */
-export const WIKI_ALLOWED_FILE_RE = /\.(md|txt|markdown)$/i;
+/** Rich documents are converted to text before upload. */
+export const WIKI_ALLOWED_FILE_RE = /\.(md|txt|markdown|docx|xlsx|pptx|pdf)$/i;
 
 // Wiki status badges: draft = shell created but not processed (waiting for the user to click ingest); pending = queued; processing = in progress; ready = ready; failed = failed; missing = KS data lost.
 // Uses the semantic theme of UI kit Tag (soft variant), responding to the theme, with no hard-coded palette colors.

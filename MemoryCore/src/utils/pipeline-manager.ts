@@ -178,7 +178,7 @@ export interface L2RunnerResult {
 }
 
 /** L2 extraction runner — processes a single session's records. */
-export type L2Runner = (sessionKey: string, cursor?: string) => Promise<L2RunnerResult | void>;
+export type L2Runner = (sessionKey: string, cursor?: string, saveProgress?: (cursor: string) => Promise<void>) => Promise<L2RunnerResult | void>;
 
 /** L3 runner — generates persona from all sessions' scene data. */
 export type L3Runner = () => Promise<void>;
@@ -930,7 +930,10 @@ export class MemoryPipelineManager {
 
     let result: L2RunnerResult | void;
     try {
-      result = await this.l2Runner(sessionKey, cursor);
+      result = await this.l2Runner(sessionKey, cursor, async (completed) => {
+        state.last_extraction_updated_time = completed;
+        await this.persistStates();
+      });
     } catch (err) {
       this.logger?.error(
         `${TAG} [${sessionKey}] L2 runner failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`,

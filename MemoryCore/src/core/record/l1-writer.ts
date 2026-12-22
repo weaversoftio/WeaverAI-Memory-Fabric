@@ -102,6 +102,7 @@ export interface MemoryRecord {
  * Matches the output format of Kenty's extraction prompt.
  */
 export interface ExtractedMemory {
+  event_time?: string;
   content: string;
   type: MemoryType;
   priority: number;
@@ -188,10 +189,18 @@ export async function writeMemory(params: {
 
   const now = new Date().toISOString();
 
+  const previousTimes = new Set<string>();
   let nextVersion = 0;
   if ((decision.action === "update" || decision.action === "merge") && decision.target_ids.length > 0 && vectorStore) {
     try {
       const existing = await vectorStore.queryL1Records({ recordIds: decision.target_ids });
+      for (const row of existing) {
+        if (row.team_id !== (teamId ?? "") || row.user_id !== (userId ?? "") || row.agent_id !== (agentId ?? "")) continue;
+        for (const value of [row.timestamp_str, row.timestamp_start, row.timestamp_end]) {
+          const ms = Date.parse(value);
+          if (Number.isFinite(ms)) previousTimes.add(new Date(ms).toISOString());
+        }
+      }
       const maxVersion = existing.reduce((max, row) => Math.max(max, row.version ?? 0), 0);
       nextVersion = maxVersion + 1;
     } catch (err) {
@@ -209,13 +218,15 @@ export async function writeMemory(params: {
     finalContent = decision.merged_content ?? memory.content;
     finalType = decision.merged_type ?? memory.type;
     finalPriority = decision.merged_priority ?? memory.priority;
-    finalTimestamps = decision.merged_timestamps ?? [now];
+    finalTimestamps = memory.event_time
+      ? [...new Set([memory.event_time, ...previousTimes])].sort().reverse()
+      : decision.merged_timestamps ?? [now];
   } else {
     // store
     finalContent = memory.content;
     finalType = memory.type;
     finalPriority = memory.priority;
-    finalTimestamps = [now];
+    finalTimestamps = [memory.event_time ?? now];
   }
 
   const record: MemoryRecord = {

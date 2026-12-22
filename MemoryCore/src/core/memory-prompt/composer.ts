@@ -1,3 +1,4 @@
+import { replacementId, replaceFocus } from "./replacement.js";
 import type { MemoryPromptLayer, ResolvedMemoryPrompt } from "./types.js";
 
 const GUARDS: Record<MemoryPromptLayer, string> = {
@@ -28,6 +29,10 @@ export function composeMemorySystemPrompt(
     return currentSystemPrompt;
   }
 
+  if (replacementId(resolved.memory_prompt_id)) {
+    const updated = replaceFocus(currentSystemPrompt, resolved.layer, resolved.prompt.trim());
+    return updated === currentSystemPrompt ? updated : updated + "\n\n" + GUARDS[resolved.layer];
+  }
   const custom = escapeClosingTags(resolved.prompt.trim());
   return `${currentSystemPrompt}
 

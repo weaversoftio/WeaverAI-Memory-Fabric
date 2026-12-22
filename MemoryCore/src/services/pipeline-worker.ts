@@ -990,7 +990,10 @@ export class PipelineWorker {
   private async executeTask(task: TaskPayload, signal?: AbortSignal): Promise<void> {
     switch (task.type) {
       case "L1": return this.executor.executeL1(task, signal);
-      case "L2": return this.executor.executeL2(task, signal);
+      case "L2":
+        // Only this execution may supply a cursor, never a queued or replayed payload.
+        delete (task as TaskPayload & { _l2Cursor?: string })._l2Cursor;
+        return this.executor.executeL2(task, signal);
       case "L3": return this.executor.executeL3(task, signal);
       case "flush": return this.executor.executeFlush?.(task, signal) ?? this.executor.executeL1(task, signal);
       case "offload-l1": return this.executor.executeOffloadL1?.(task, signal);
@@ -1053,7 +1056,9 @@ export class PipelineWorker {
         data: task.data ? { ...task.data, ...serializeTraceContext() } : { teamId: tid, agentId: aid, ...serializeTraceContext() },
         createdAt: now,
       });
+      const completed = (task as TaskPayload & { _l2Cursor?: string })._l2Cursor;
       await this.backend.updateSessionState(task.instanceId, task.sessionId, {
+        ...(completed ? { last_extraction_updated_time: completed } : {}),
         l2_pending_l1_count: 0,
         l2_last_extraction_time: new Date().toISOString(),
       }, tid, aid);

@@ -15,6 +15,7 @@
 import type { ConversationMessage } from "../conversation/l0-recorder.js";
 import { formatExtractionPrompt, getExtractMemoriesSystemPrompt, type MemoryPromptMode } from "../prompts/l1-extraction.js";
 import { batchDedup } from "./l1-dedup.js";
+import { resolveEventTime } from "./event-time.js";
 import { writeMemory, generateMemoryId } from "./l1-writer.js";
 import type { ExtractedMemory, MemoryRecord, MemoryType, DedupDecision } from "./l1-writer.js";
 import { CleanContextRunner } from "../../utils/clean-context-runner.js";
@@ -217,6 +218,7 @@ export async function extractL1Memories(params: {
   }
 
   // Flatten all memories across scenes
+  const messageTimes = new Map(newMessages.map(m => [m.id, m.timestamp] as const));
   const allExtracted: ExtractedMemory[] = [];
   const sceneNames: string[] = [];
 
@@ -229,6 +231,7 @@ export async function extractL1Memories(params: {
         continue;
       }
       allExtracted.push({
+        event_time: resolveEventTime(mem.source_message_ids, scene.message_ids, messageTimes),
         content: mem.content,
         type: memType,
         priority: typeof mem.priority === "number" ? mem.priority : 50,

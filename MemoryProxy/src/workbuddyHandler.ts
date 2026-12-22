@@ -1,3 +1,4 @@
+import { tracedFetch } from "./session/model-trace.js";
 /**
  * WorkBuddy endpoint handler -- skeleton layer (helper functions + main handler stub).
  *
@@ -548,7 +549,7 @@ async function forwardToUpstream(
 
   let upstreamResp: Response;
   try {
-    upstreamResp = await fetch(upstreamUrl, {
+    upstreamResp = await tracedFetch("workbuddy", extractSpaceIdFromPath(c.req.path) ?? undefined, archiveCtx?.sessionKey ?? lf?.sessionId, upstreamUrl, {
       method: "POST",
       headers,
       body: bodyStr,

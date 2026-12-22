@@ -1,3 +1,4 @@
+import { replacementId, validStrategy } from "../core/memory-prompt/replacement.js";
 import { randomUUID } from "node:crypto";
 import type { ZodError } from "zod";
 
@@ -60,7 +61,9 @@ async function handleCreate(body: unknown, _auth: V2AuthContext, requestId: stri
   const count = await store.countMemoryPrompts();
   if (count >= 500) return errorEnvelope(409, "PROMPT_LIMIT_EXCEEDED: maximum 500 prompts per instance", requestId);
   const now = Date.now();
-  const id = `mp-${randomUUID()}`;
+  const replace = parsed.data.mode === "replace";
+  if (replace && !validStrategy(parsed.data.prompt)) return errorEnvelope(400, "Invalid replacement strategy", requestId);
+  const id = (replace ? "mp-r-" : "mp-") + randomUUID();
   const record = await store.createMemoryPrompt({
     memory_prompt_id: id,
     name: parsed.data.name,
@@ -76,6 +79,7 @@ async function handleCreate(body: unknown, _auth: V2AuthContext, requestId: stri
   return successEnvelope({
     memory_prompt_id: record.memory_prompt_id,
     version: record.version,
+    mode: replace ? "replace" : "append",
     created_at_ms: record.created_at_ms,
   }, requestId);
 }
@@ -90,7 +94,7 @@ async function handleGet(body: unknown, _auth: V2AuthContext, requestId: string,
     if (!store.getMemoryPrompts) return unsupportedStore(requestId);
     const record = (await store.getMemoryPrompts([data.memory_prompt_id]))[0];
     return record && record.status === "active"
-      ? successEnvelope(record, requestId)
+      ? successEnvelope({ ...record, mode: replacementId(record.memory_prompt_id) ? "replace" : "append" }, requestId)
       : errorEnvelope(404, "MEMORY_PROMPT_NOT_FOUND", requestId);
   }
   if (data.layer && (data.team_id || data.agent_id)) {
@@ -109,12 +113,12 @@ async function handleGet(body: unknown, _auth: V2AuthContext, requestId: string,
   }
   if (!store.listMemoryPrompts) return unsupportedStore(requestId);
   return successEnvelope({
-    items: await store.listMemoryPrompts({
+    items: (await store.listMemoryPrompts({
       layer: data.layer,
       limit: data.limit,
       offset: data.offset,
       timeOrder: data.time_order,
-    }),
+    })).map(item => ({ ...item, mode: replacementId(item.memory_prompt_id) ? "replace" : "append" })),
   }, requestId);
 }
 
@@ -123,6 +127,9 @@ async function handleUpdate(body: unknown, _auth: V2AuthContext, requestId: stri
   if (!parsed.success) return errorEnvelope(400, formatZodErr(parsed.error), requestId);
   const store = getStore(deps);
   if (!store) return missingStore(requestId);
+  if (replacementId(parsed.data.memory_prompt_id) && parsed.data.prompt !== undefined && !validStrategy(parsed.data.prompt)) {
+    return errorEnvelope(400, "Invalid replacement strategy", requestId);
+  }
   if (!store.updateMemoryPrompt) return unsupportedStore(requestId);
   const record = await store.updateMemoryPrompt(parsed.data.memory_prompt_id, {
     name: parsed.data.name,

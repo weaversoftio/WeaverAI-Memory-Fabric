@@ -1,3 +1,4 @@
+import { updateDefault } from "../session/default-binding.js";
 /**
  * Unified entry point of the mem-command module
  *
@@ -31,6 +32,10 @@ const KNOWN_COMMANDS = new Set([
   "create-skill",
   "create-task",
   "update-task",
+  "default-save",
+  "default-lock",
+  "default-unlock",
+  "default-clear",
   "session-reset",
   "help",
 ]);
@@ -65,6 +70,21 @@ export async function executeMemCommand(
       return executeCreateTask(ctx);
     case "update-task":
       return executeUpdateTask(ctx);
+    case "default-save":
+    case "default-lock":
+    case "default-unlock":
+    case "default-clear": {
+      let success = false;
+      let messageText = "Unable to save preferences. Check the active session and WAMF_DEFAULTS_DIR.";
+      try {
+        if (ctx.apiKey) {
+          messageText = await updateDefault(ctx.spaceId, ctx.userId, ctx.sessionInfo, cmd.command.slice(8));
+          success = !messageText.startsWith("Default locked. Run") && !messageText.startsWith("Save a");
+        }
+      } catch { /* Never expose server paths or credentials. */ }
+      return { success, messageText, response: buildMemResponse(messageText,
+        { protocol: ctx.protocol, stream: ctx.stream, requestId, thinking: ctx.thinking }) };
+    }
     case "session-reset":
       return executeSessionReset(ctx);
     default: {

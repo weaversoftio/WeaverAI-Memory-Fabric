@@ -42,6 +42,10 @@ const MEM_COMMANDS_ARGS: Record<string, boolean> = {
   // for the LLM to generate title/description; empty args means generating purely from the last 30 context messages.
   "create-task": true,
   "update-task": true,
+  "default-save": false,
+  "default-lock": false,
+  "default-unlock": false,
+  "default-clear": false,
   "session-reset": false,
 };
 

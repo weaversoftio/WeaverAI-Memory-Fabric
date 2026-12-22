@@ -542,7 +542,7 @@ export async function handleSystemUserPassthrough(
     headers["authorization"] = `Bearer ${extractionApiKeyOverride}`;
     delete headers["x-api-key"];
   }
-  const forwardTimeoutMs = config.server.forwardTimeoutMs ?? 600_000;
+  const forwardTimeoutMs = config.server.forwardTimeoutMs ?? 3_600_000;
 
   let upstreamResp: Response;
   try {

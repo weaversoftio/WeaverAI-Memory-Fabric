@@ -24,7 +24,7 @@
 server:
   host: 0.0.0.0           # listen address; 0.0.0.0 means all interfaces
   port: 8096               # listen port
-  forwardTimeoutMs: 600000 # upstream forwarding timeout (ms), default 600000 (10 minutes); 0 = no timeout
+  forwardTimeoutMs: 3600000 # upstream forwarding timeout (ms), default 3600000 (60 minutes); 0 = no timeout
 
 
 # ── Upstream LLM service (the default fallback) ──────────────────────────────────────────────────

@@ -29,6 +29,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WORKSPACE_ROOT="$(dirname "$REPO_ROOT")"
 
 REGISTRY="${REGISTRY:-docker.io}"
+IMAGE_PREFIX="${IMAGE_PREFIX:-}"
+[[ -z "$IMAGE_PREFIX" || "$IMAGE_PREFIX" == "agent-" ]] || { echo "Invalid image prefix" >&2; exit 1; }
 NAMESPACE="${NAMESPACE:-agentmemory}"
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 BUILDER="${BUILDER:-multiarch}"
@@ -137,8 +139,8 @@ spot_check() {
 # MemoryCore/.dockerignore already excludes tests, docs, private submodules and real-value yaml,
 # so the source directory is used directly as the build context, with no extra cleanup step.
 build_memory_core() {
-  local image="${REGISTRY}/${NAMESPACE}/memory-core"
-  [[ "$REGISTRY" == "docker.io" ]] && image="${NAMESPACE}/memory-core"
+  local image="${REGISTRY}/${NAMESPACE}/${IMAGE_PREFIX}memory-core"
+  [[ "$REGISTRY" == "docker.io" ]] && image="${NAMESPACE}/${IMAGE_PREFIX}memory-core"
   local src="$REPO_ROOT/MemoryCore"
 
   info "═══ memory-core → ${image}:${VERSION} ═══"
@@ -157,8 +159,8 @@ build_memory_core() {
 # as a file: dependency and the Dockerfile also COPYs it, so a stub package is placed in the standalone context,
 # letting npm resolve the dependency graph; a failed dynamic import at runtime falls back to passthrough.
 build_memory_proxy() {
-  local image="${REGISTRY}/${NAMESPACE}/memory-proxy"
-  [[ "$REGISTRY" == "docker.io" ]] && image="${NAMESPACE}/memory-proxy"
+  local image="${REGISTRY}/${NAMESPACE}/${IMAGE_PREFIX}memory-proxy"
+  [[ "$REGISTRY" == "docker.io" ]] && image="${NAMESPACE}/${IMAGE_PREFIX}memory-proxy"
   local src="$REPO_ROOT/MemoryProxy"
   local ctx="${CTX_DIR:-$WORKSPACE_ROOT/dockerhub-memory-proxy-ctx}"
 
@@ -239,8 +241,8 @@ JS
 # Reuse the context preparation logic of panel-knowledge-combined/build.sh (PREPARE_ONLY=1);
 # this script is only responsible for buildx pushing to Docker Hub.
 build_memory_hub() {
-  local image="${REGISTRY}/${NAMESPACE}/memory-hub"
-  [[ "$REGISTRY" == "docker.io" ]] && image="${NAMESPACE}/memory-hub"
+  local image="${REGISTRY}/${NAMESPACE}/${IMAGE_PREFIX}memory-hub"
+  [[ "$REGISTRY" == "docker.io" ]] && image="${NAMESPACE}/${IMAGE_PREFIX}memory-hub"
   local combined="$REPO_ROOT/deploy/panel-knowledge-combined"
   local ctx="${CTX_DIR:-$WORKSPACE_ROOT/dockerhub-memory-hub-ctx}"
 
@@ -292,6 +294,6 @@ echo ""
 ok "done: $TARGET (version=$VERSION)"
 if [[ "$PUSH" == "1" && "$DRY_RUN" != "1" ]]; then
   echo "  Verify:"
-  echo "    docker pull ${NAMESPACE}/memory-core:${VERSION}"
-  echo "    docker buildx imagetools inspect ${NAMESPACE}/memory-core:${VERSION}"
+  echo "    docker pull ${NAMESPACE}/${IMAGE_PREFIX}memory-core:${VERSION}"
+  echo "    docker buildx imagetools inspect ${NAMESPACE}/${IMAGE_PREFIX}memory-core:${VERSION}"
 fi

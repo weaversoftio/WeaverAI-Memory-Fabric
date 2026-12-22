@@ -30,6 +30,8 @@ import type {
 } from "../../core/types.js";
 import type { LLMUsage } from "../../core/report/metric-tracking-runner.js";
 
+import { checkSceneSize, SCENE_BYTES } from "../../core/scene/scene-policy.js";
+
 const TAG = "[memory-wamf] [standalone-runner]";
 
 // Max iterations in the tool-call loop to prevent infinite loops
@@ -170,6 +172,13 @@ function createSandboxedTools(workspaceDir: string, logger?: Logger) {
         const resolved = resolveSandboxedPath(workspaceDir, args.path);
         if (!resolved) return JSON.stringify({ error: `Path "${args.path}" escapes workspace boundary.` });
         try {
+          if (path.basename(workspaceDir) === "scene_blocks" && Buffer.byteLength(args.content) > SCENE_BYTES) {
+            const previous = await fsPromises.stat(resolved).catch((err) => {
+              if (err.code !== "ENOENT") throw err;
+              return null;
+            });
+            checkSceneSize(args.content, previous?.size);
+          }
           await fsPromises.mkdir(path.dirname(resolved), { recursive: true });
           await fsPromises.writeFile(resolved, args.content, "utf-8");
           logger?.debug?.(`${TAG} write: "${args.path}" → ${Buffer.byteLength(args.content, "utf8")} bytes`);
@@ -209,6 +218,7 @@ function createSandboxedTools(workspaceDir: string, logger?: Logger) {
         if (!args.edits || args.edits.length === 0) return JSON.stringify({ error: "edits array cannot be empty." });
         try {
           let content = await fsPromises.readFile(resolved, "utf-8");
+          const previousBytes = Buffer.byteLength(content);
           for (const edit of args.edits) {
             if (!edit.oldText) return JSON.stringify({ error: "oldText cannot be empty." });
             if (!content.includes(edit.oldText)) {
@@ -219,6 +229,7 @@ function createSandboxedTools(workspaceDir: string, logger?: Logger) {
             // special patterns -- `$'` (matched substring's suffix) duplicates the rest
             // of the file on every edit, growing scene blocks exponentially.
             content = content.replace(edit.oldText, () => edit.newText);
+            if (path.basename(workspaceDir) === "scene_blocks") checkSceneSize(content, previousBytes);
           }
           await fsPromises.writeFile(resolved, content, "utf-8");
           logger?.debug?.(
