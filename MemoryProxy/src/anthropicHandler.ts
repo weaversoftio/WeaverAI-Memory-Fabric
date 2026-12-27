@@ -55,7 +55,7 @@ import type { WamfIdentity, WamfMessage } from "./wamf/types.js";
 import { triggerSkillExtractIfReady } from "./skill/handler-glue.js";
 import { emitModelIntentTelemetry } from "./session/model-intent-telemetry.js";
 import { isExtractionAllowed, logExtractionSkipped } from "./extraction-gate.js";
-import type { CcRequestKind } from "./common/cc-request-classifier.js";
+import type { RequestKind } from "./agent-adapters/types.js";
 import { buildRequestDebugMetadata } from "./common/langfuse-debug.js";
 import { resolveAgentAdapter } from "./agent-adapters/index.js";
 import {
@@ -573,7 +573,7 @@ export async function handleAnthropicMessages(
     ? _pathPartsEarly[0] : undefined;
   const agentAdapter = resolveAgentAdapter(_agentFromPathEarly ?? "claude-code");
   const ccRoutingEnabled = config.ccRequestRouting?.enabled === true;
-  const requestKind: CcRequestKind = ccRoutingEnabled ? agentAdapter.classifyRequest(body) : "main";
+  const requestKind: RequestKind = ccRoutingEnabled ? agentAdapter.classifyRequest(body) : "main";
 
   // ── Model gate: reject requests whose `model` is not a registered display name ──
   // When a price list is configured, the client `model` must match the `modelName` of some entry (display name,
@@ -1988,7 +1988,7 @@ interface AnthropicTapContext {
   /** Upstream response header `x-request-id` (empty when not returned). */
   upstreamRequestId?: string;
   /** CC request routing category, deciding whether skill/L0 side effects are triggered after the stream completes. */
-  requestKind: CcRequestKind;
+  requestKind: RequestKind;
   /** Evaluated result of `config.langfuse.debug === true`, passed through to avoid re-reading config inside the stream. */
   langfuseDebug: boolean;
   /** Evaluated result of buildRequestDebugMetadata; {} when debug=false. */
@@ -2217,7 +2217,7 @@ function consumeAnthropicStream(stream: ReadableStream<Uint8Array>, ctx: Anthrop
 
       // Credit usage reporting for streaming responses.
       (ctx.skipCreditReport
-        ? Promise.resolve({ attempted: false, ok: false })
+        ? Promise.resolve({ attempted: false, ok: false, errorMessage: undefined })
         : tryReportCreditFromPath(
             ctx.config.creditReport,
             ctx.requestPath,

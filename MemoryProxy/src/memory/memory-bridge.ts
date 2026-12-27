@@ -356,7 +356,7 @@ export function createMemoryBridgeHandler(
             rejectReason: "body_not_object", httpStatus: 400,
             executedEndpoint: sub, requestBody: raw.slice(0, 512),
             spaceId: ids.space_id, userId: ids.user_id, teamId: ids.team_id,
-            agentId: ids.agent_id, agentSource: ids.agent_source,
+            agentId: ids.agent_id, agentSource: agentSourceFromSessionKey(ids.composite_key ?? sessionKey),
           });
           return envelope(40001, `${TAG} body must be a JSON object`, 400);
         }
@@ -367,7 +367,7 @@ export function createMemoryBridgeHandler(
         rejectReason: "invalid_json_body", httpStatus: 400,
         executedEndpoint: sub,
         spaceId: ids.space_id, userId: ids.user_id, teamId: ids.team_id,
-        agentId: ids.agent_id, agentSource: ids.agent_source,
+        agentId: ids.agent_id, agentSource: agentSourceFromSessionKey(ids.composite_key ?? sessionKey),
       });
       return envelope(40001, `${TAG} invalid JSON body: ${(err as Error).message}`, 400);
     }

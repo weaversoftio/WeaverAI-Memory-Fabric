@@ -342,3 +342,7 @@ npm run test:watch
 ## License
 
 MIT
+
+## Cline
+
+[Set up Cline on an air-gapped network](../docs/cline-memory-fabric.md#air-gapped-setup-with-memory-proxy) using `/cline/<instance>/v1` and a Memory Fabric user key.

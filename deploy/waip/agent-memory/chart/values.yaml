@@ -3,8 +3,8 @@
 
 images:
   core: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-core:0.2.4
-  hub: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:2.0.5
-  proxy: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:0.2.4
+  hub: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:2.0.6
+  proxy: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:2.0.6
   pullPolicy: IfNotPresent   # tags are immutable per build
 
 # One OpenAI-compatible endpoint for everything: memory extraction (core),

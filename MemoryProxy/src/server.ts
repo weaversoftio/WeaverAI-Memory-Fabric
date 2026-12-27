@@ -313,6 +313,7 @@ export function createApp(config: ProxyConfig): Hono {
   //
   // Recognition of the main / title / compaction request types is not done at the route layer, but by classifyRequest in agent-adapters/dsh.ts
   // by header + body features (see its doc).
+  app.post("/cline/:spaceId/chat/completions", (c) => handleChatCompletions(c, config));
   app.post("/dsh/:spaceId/v1/chat/completions", (c) => handleChatCompletions(c, config));
   app.post("/dsh/:spaceId/chat/completions", (c) => handleChatCompletions(c, config));
   // No embeddings/moderations/completions seen in dsh captures so far; aux endpoints reserved (symmetric with CC/CB)

@@ -92,6 +92,7 @@ export interface SessionRequestContext {
 }
 
 export interface SessionInitResult {
+  resetFlow?: boolean;
   intercepted: boolean;
   response?: Response;
   messages?: Record<string, unknown>[];
@@ -824,8 +825,12 @@ async function handleSessionInitInner(
     // ── Header-driven pre-selection: skip forms when identity is provided ──
     const saved = !presetIdentity && !state?.resetFlow && userKey
       ? await defaultFor(spaceId, userId, teams) : undefined;
-    if (saved) presetIdentity = saved;
-    if (presetIdentity && (saved || config.headerAutoSelect?.enabled)) {
+    // Cline lacks the CodeBuddy picker. Respect defaults and administrator consent.
+    const solo = agentSource === "cline" && config.skipAssetConfirm && !presetIdentity &&
+      !saved && !state?.resetFlow && teams.length === 1 && teams[0].agents.length === 1
+      ? { teamId: teams[0].team_id, agentId: teams[0].agents[0].agent_id } : undefined;
+    presetIdentity = saved ?? solo ?? presetIdentity;
+    if (presetIdentity && (saved || solo || config.headerAutoSelect?.enabled)) {
       const pr = resolvePresetIdentity(teams, presetIdentity);
 
       if (pr.hadMismatch) {

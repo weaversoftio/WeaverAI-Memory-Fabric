@@ -1,4 +1,3 @@
-
 <div align="center">
 
 <img src="./assets/images/logo.png" alt="WeaverAI Memory Fabric" width="880" />
@@ -13,7 +12,7 @@
 [![Hermes](https://img.shields.io/badge/Hermes-Gateway-7B61FF)](https://hermes-agent.nousresearch.com/docs/)
 [![Weaversoft](https://img.shields.io/badge/Weaversoft-WeaverAI-0B3D91)](https://github.com/weaversoftio/WeaverAI-Memory-Fabric)
 
-[Installation](#installation) · [Supported Agents](#all-agents-share-the-same-memory-server) · [What is it?](#what-is-weaverai-memory-fabric) · [Team Play](#one-play-style-build-a-growing-agent-team-for-a-one-person-company) · [Technical Implementation](#technical-implementation) · [Benchmark](#benchmark) · [Roadmap](#roadmap)
+[Agent guides](docs/README.md) · [Installation](#installation) · [Supported Agents](#all-agents-share-the-same-memory-server) · [What is it?](#what-is-weaverai-memory-fabric) · [Team Play](#one-play-style-build-a-growing-agent-team-for-a-one-person-company) · [Technical Implementation](#technical-implementation) · [Benchmark](#benchmark) · [Roadmap](#roadmap)
 
 </div>
 
@@ -45,7 +44,13 @@ See [**Data Migration Tool (v2 → v3)**](./MemoryCore/scripts/migrate-v2-to-v3/
 
 ## All Agents Share the Same Memory Server
 
-One Proxy, unchanged protocol, zero-code integration — point the Agent's base URL to the Proxy and it's done. No plugin, hook, or MCP server is required.
+### Documentation
+
+For memory tools with your existing model, follow the [Cursor](docs/cursor-memory-fabric.md), [Cline](docs/cline-memory-fabric.md), [Claude Code or Codex](docs/README.md) guides. In the web panel, open **Usage guide → Connect agents**.
+
+### Model proxy integrations
+
+For the clients below, you can also point the model base URL at Memory Proxy without installing an MCP server.
 
 <table>
 <tr>

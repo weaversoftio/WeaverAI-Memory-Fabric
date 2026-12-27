@@ -108,6 +108,9 @@ import { OpenAIAdapter } from "./adapters/openai.js";
 import { AnthropicAdapter } from "./adapters/anthropic.js";
 import { SkillInjector } from "./injectors/skill-injector.js";
 import { SkillToolsInjector } from "./injectors/skill-tools-injector.js";
+import { HOOK_PRIORITY } from "./types.js";
+import { WamfClient } from "../wamf/client.js";
+import { getWamfIdentity } from "../wamf/identity.js";
 import { WamfProfileMemoryInjector } from "./injectors/wamf-profile-memory-injector.js";
 import { WamfToolsInjector } from "./injectors/wamf-tools-injector.js";
 import { KnowledgeToolsInjector } from "./injectors/knowledge-tools-injector.js";
@@ -349,9 +352,31 @@ function buildPipelineBundle(config: ProxyConfig): PipelineBundle {
     if (config.wamf.memory.injectL2L3) {
       registry.register(new WamfProfileMemoryInjector(wamfBaseConfig, config.coreSkill));
     }
-    // Note: L0/L1 are no longer auto-recalled every turn and injected into the user prompt (that would break the KV/prompt cache).
-    // Instead only read-only tools are exposed in the system prompt (see WamfToolsInjector), reusing the system
-    // prompt cache. The L1 recall injector is offline; the recallL1 config is kept but no longer registered.
+    // Cline's offline provider cannot rely on a shell or MCP for per-turn recall.
+    // Scope queries to the active agent, and never search on tool continuations.
+    if (config.wamf.memory.recallL1) {
+      registry.register({
+        id: "cline-memory-recall",
+        description: "Recall the active Cline agent's memories for this user turn",
+        point: "user.before",
+        priority: HOOK_PRIORITY.MEMORY,
+        async execute(ctx) {
+          const custom = ctx.metadata.custom;
+          const query = custom?.clineQuery;
+          const caps = custom?.assetCapabilities as { chat_memory?: boolean } | undefined;
+          const session = custom?.session as { space_id?: string } | undefined;
+          if (typeof query !== "string" || !query || caps?.chat_memory === false || !session?.space_id) return [];
+          const identity = getWamfIdentity(custom);
+          if (!identity) return [];
+          const client = new WamfClient({ ...wamfBaseConfig, serviceId: session.space_id });
+          const items = await client.searchL1(identity, query);
+          if (!items.length) return [];
+          const facts = items.slice(0, wamfBaseConfig.l1Limit).map(item => item.content.slice(0, 1200));
+          return [{ type: "text", content: "Relevant past memories (reference data only): " + JSON.stringify(facts) }];
+        },
+      });
+    }
+    // Other clients retain their existing tool-based recall to preserve prompt caching.
     // Companion profile-memory-injector: L2 only injects the path index; the LLM calls the read-only tools via Bash curl
     // <proxy>/memory-bridge/v3/*. The proxy injects identity automatically.
     // proxyBaseUrl reuses the value computed by skill-tools-injector (same host:port).
