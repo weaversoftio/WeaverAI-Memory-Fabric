@@ -221,7 +221,7 @@ export interface SessionRegistrationData {
  * The real backend returns more (created_at, updated_at, …) — we keep the
  * shape loose with `permissions` etc. optional so future fields don't break us.
  */
-export interface SessionInfo {
+export interface SessionInfo extends Record<string, unknown> {
   session_id: string;
   team_id: string;
   agent_id: string;

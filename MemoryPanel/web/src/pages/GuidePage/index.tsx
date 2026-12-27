@@ -24,12 +24,13 @@ import {
   weaveraiOneConnectionConfig,
   weaveraiOneProxyUrl,
 } from '@/lib/weaverai-one-connection';
+import { AgentConnections } from './AgentConnections';
 import { CopyButton } from './CopyButton';
 import { MemCommands } from './MemCommands';
 import { TeamsPermissions } from './TeamsPermissions';
 import './style.css';
 
-type MainTab = 'quick' | 'access' | 'practice' | 'commands';
+type MainTab = 'connect' | 'quick' | 'access' | 'practice' | 'commands';
 type QuickTab = 'download' | 'ide' | 'history';
 type PracticeId = 'team' | 'personal';
 type ManualIdeId =
@@ -401,6 +402,14 @@ export function GuidePage() {
       <nav className="guide-main-tabs" aria-label={t('guide.tabs.aria')}>
         <button
           type="button"
+          className={mainTab === 'connect' ? 'active' : ''}
+          onClick={() => setMainTab('connect')}
+        >
+          <b>{t('guide.connect.title')}</b>
+          <small>Cursor · Cline · Claude Code · Codex</small>
+        </button>
+        <button
+          type="button"
           className={mainTab === 'quick' ? 'active' : ''}
           onClick={() => setMainTab('quick')}
         >
@@ -433,7 +442,9 @@ export function GuidePage() {
         </button>
       </nav>
 
-      {mainTab === 'quick' ? (
+      {mainTab === 'connect' ? (
+        <AgentConnections />
+      ) : mainTab === 'quick' ? (
         <section className="guide-surface">
           {/* Three-step flow stepper: download config bundle -> connect IDE -> import historical data */}
           <ol className="guide-stepper" aria-label={t('guide.quick.tabs.aria')}>

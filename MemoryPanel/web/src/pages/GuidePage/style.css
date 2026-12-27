@@ -57,7 +57,7 @@
 /* ===== Main tabs ===== */
 .guide-main-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 12px;
   margin: 16px 0;
 }
@@ -1259,3 +1259,8 @@
     display: none;
   }
 }
+
+.guide-connect li { margin-block: 12px; line-height: 1.6; }
+.guide-connect code { overflow-wrap: anywhere; }
+.guide-connect .guide-code-card { margin-block: 16px; }
+.guide-connect .guide-code-card pre { direction: ltr; text-align: left; }

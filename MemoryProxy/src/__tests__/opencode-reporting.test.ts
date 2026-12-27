@@ -91,7 +91,40 @@ describe("successful completion without usage", () => {
     }
   });
 
-  it("still reports a completed streaming generation", async () => {
+  it("records Cline task text without IDE details", async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.upstream.url = "http://upstream.test/v1";
+    config.wamf.enabled = true;
+    config.wamf.endpoint = "http://memory.test";
+    config.wamf.memory.enabled = true;
+    config.wamf.memory.writeL0 = true;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({
+        choices: [{ index: 0, message: { role: "assistant", content: "answer" }, finish_reason: "stop" }],
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    );
+
+    try {
+      const app = createApp(config);
+      const response = await app.request("http://localhost/cline/default/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "test-model", messages: [{ role: "user", content: "<task>original user text</task><environment_details>private path</environment_details>" }], stream: false }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(recordTurn).toHaveBeenCalledWith(
+        expect.anything(),
+        null,
+        { role: "user", content: "original user text" },
+        "answer",
+      );
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it.each(["opencode", "cline"])("reports a completed %s streaming generation", async (agent) => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.upstream.url = "http://upstream.test/v1";
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -105,7 +138,7 @@ describe("successful completion without usage", () => {
 
     try {
       const app = createApp(config);
-      const response = await app.request("http://localhost/opencode/default/v1/chat/completions", {
+      const response = await app.request(`http://localhost/${agent}/default/v1/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ model: "test-model", messages: [{ role: "user", content: "streaming original user text" }], stream: true }),

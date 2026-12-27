@@ -1,3 +1,4 @@
+import { clineSession } from "./session/cline.js";
 import { tracedFetch } from "./session/model-trace.js";
 /** Core request handler: intercept → forward → parse usage → log. */
 
@@ -49,7 +50,6 @@ import { handleSystemUserPassthrough } from "./systemUserPassthrough.js";
 import { WamfClient } from "./wamf/client.js";
 import { deriveWamfIdentity } from "./wamf/identity.js";
 import { extractLatestUserMessage, recordWamfTurn } from "./wamf/recorder.js";
-import { opencodeAdapter } from "./agent-adapters/opencode.js";
 import { trackWrite, withL0Retry } from "./wamf/pending-writes.js";
 import type { WamfIdentity, WamfMessage } from "./wamf/types.js";
 import { triggerSkillExtractIfReady } from "./skill/handler-glue.js";
@@ -703,7 +703,11 @@ export async function handleChatCompletions(
 
   // ── Session key: prefer conversation header, fallback to agent profile ───────────
   const { resolveConversationId } = await import("./session/session-key.js");
-  const conversationId = resolveConversationId(c);
+  const explicitId = resolveConversationId(c);
+  const cline = agentSource === "cline" && apiKey
+    ? clineSession(earlySpaceId, apiKey, explicitId, Array.isArray(body.messages) ? body.messages : [])
+    : undefined;
+  const conversationId = cline?.id ?? explicitId;
   const sessionKey = conversationId ?? resolveSessionKey(config, lcHeaders, c.req.path, body, keyId);
 
   // ── Auth verification (user_key → user_id) ──────────────────────────────────────
@@ -1315,13 +1319,14 @@ export async function handleChatCompletions(
   // continuation ends with a tool message and must not be counted as another
   // human input. Capture this before injection can prepend recalled memories.
   const lastInboundMessage = messages[messages.length - 1] as Record<string, unknown> | undefined;
-  const opencodeUserQuery = agentSource === "opencode"
+  const useTurnInput = agentSource === "opencode" || agentSource === "cline";
+  const turnUserQuery = useTurnInput
     ? (lastInboundMessage?.role === "user" && !isAuxiliary
-        ? (opencodeAdapter.extractUserText(lastInboundMessage.content) ?? "")
+        ? (_adapter.extractUserText(lastInboundMessage.content) ?? "")
         : "")
     : null;
-  const wamfUserMessage: WamfMessage | null = agentSource === "opencode"
-    ? (opencodeUserQuery ? { role: "user", content: opencodeUserQuery } : null)
+  const wamfUserMessage: WamfMessage | null = useTurnInput
+    ? (turnUserQuery ? { role: "user", content: turnUserQuery } : null)
     : extractLatestUserMessage(messages);
 
   // ── Context injection (before cost guard) ──────────────────────────────
@@ -1347,6 +1352,7 @@ export async function handleChatCompletions(
         custom: sessionInfo
           ? {
               session: sessionInfo,
+              clineQuery: cline ? turnUserQuery : undefined,
               assetCapabilities,
               userKey: apiKey || undefined,
             }
@@ -1452,7 +1458,7 @@ export async function handleChatCompletions(
     sessionId: sessionKey,
     tags: traceTags,
     routeTags: target.tags,
-    userQuery: opencodeUserQuery ?? resolveLatestUserQuery(config, lcHeaders, c.req.path, body, messages),
+    userQuery: turnUserQuery ?? resolveLatestUserQuery(config, lcHeaders, c.req.path, body, messages),
   };
   if (target.analyzerTrace) {
     reportAnalyzerTrace(config, target.analyzerTrace, {
@@ -1670,6 +1676,7 @@ export async function handleChatCompletions(
     pipe.streamStart();
 
     const tapCtx: TapContext = {
+      rememberReply: cline?.remember,
       config,
       modelId: effectiveModel,
       keyId,
@@ -1723,6 +1730,8 @@ export async function handleChatCompletions(
       const msg = (choices[0] as Record<string, unknown>).message;
       if (msg && typeof msg === "object") {
         assistantMessage = msg as Record<string, unknown>;
+        const calls = assistantMessage.tool_calls;
+        cline?.remember?.(assistantMessage.content, Array.isArray(calls) ? calls[0]?.id : undefined);
       }
     }
   } catch {
@@ -1987,6 +1996,7 @@ function outputMessageContent(message: Record<string, unknown> | null): string |
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 interface TapContext {
+  rememberReply?: (text: unknown, toolId?: string) => void;
   config: ProxyConfig;
   modelId: string;
   keyId: string;
@@ -2142,6 +2152,7 @@ function createUsageTapTransform(ctx: TapContext): TransformStream<Uint8Array, U
 
     const endTime = new Date().toISOString();
 
+    ctx.rememberReply?.(assistantContent, toolCallAccumulators.get(0)?.id);
     let outputMessage: Record<string, unknown> | null = null;
     if (assistantContent || toolCallAccumulators.size > 0) {
       if (toolCallAccumulators.size > 0) {
@@ -2355,7 +2366,7 @@ function createUsageTapTransform(ctx: TapContext): TransformStream<Uint8Array, U
     // only be observed via server logs (no way to retro-add response headers).
     // skipCreditReport: instance config custom model → user's expense, skip credit.
     (ctx.skipCreditReport
-      ? Promise.resolve({ attempted: false, ok: false })
+      ? Promise.resolve({ attempted: false, ok: false, errorMessage: undefined })
       : tryReportCreditFromPath(
           ctx.config.creditReport,
           ctx.requestPath,

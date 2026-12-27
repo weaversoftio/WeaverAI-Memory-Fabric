@@ -309,6 +309,7 @@ export default function ApiKeyPanel() {
               const base = clientBaseUrl!.replace(/\/+$/, '');
               const iid = auth?.instance_id ?? '[instance-id]';
               const endpoints: Array<{ label: string; url: string }> = [
+                { label: 'Cline', url: `${base}/cline/${iid}/v1` },
                 { label: 'CodeBuddy', url: `${base}/codebuddy/${iid}` },
                 { label: 'Claude Code', url: `${base}/claude-code/${iid}` },
                 // WorkBuddy uses /workbuddy/<spaceId> (spaceId = instance_id, symmetric with codebuddy).
