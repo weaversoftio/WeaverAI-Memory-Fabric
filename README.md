@@ -285,7 +285,7 @@ Agent memory doesn't have a settled standard yet. Bug reports, documentation, be
 ---
 ## Roadmap
 
-[Memory Fabric v0.2.4 release notes](./RELEASES/v0.2.4.md) cover adding multiple team members at once. See the [feature guide](./FEATURES.md) for configuration.
+[Memory Fabric v2.0.5 release notes](./RELEASES/v2.0.5.md) cover Azure DevOps and TFS repository registration. See the [feature guide](./FEATURES.md) for configuration.
 
 👉 See the full plan in [**ROADMAP.md**](./ROADMAP.md).
 

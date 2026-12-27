@@ -474,7 +474,7 @@ export const enUS = {
   'code.register.caption': 'Register Repository',
   'code.register.gitUrl': 'Git URL',
   'code.register.gitUrlExtra':
-    'HTTPS URL ending in .git. For a private repo, add an access token below — do not put the token in the URL.',
+    'Use an HTTPS clone URL ending in .git or /_git/repo (Azure DevOps/TFS). Enter private access tokens below, never in the URL.',
   'code.register.gitUrlPlaceholder': 'https://gitlab.example.com/namespace/repo.git',
   'code.register.branch': 'Branch',
   'code.register.token': 'Access token (private repo)',
@@ -488,9 +488,9 @@ export const enUS = {
   'code.register.sshWarning':
     'SSH format repository URLs are not supported in this version. Please use HTTPS format (e.g. https://gitlab.example.com/namespace/repo.git).',
   'code.register.urlError':
-    'Please enter a valid HTTP(S) Git repository URL ending with .git (e.g. https://gitlab.example.com/namespace/repo.git). No spaces allowed.',
+    'Enter an HTTPS clone URL ending in .git or /_git/repo. Encode spaces as %20.',
   'code.register.invalidUrl':
-    'Please enter a valid HTTPS Git repository URL ending with .git (e.g. https://gitlab.example.com/namespace/repo.git). No spaces allowed.',
+    'Enter an HTTPS clone URL ending in .git or /_git/repo. Encode spaces as %20.',
   'code.register.submitting': 'Registering…',
   'code.register.submit': 'Register',
   'code.confirm.delete': 'Are you sure you want to delete repo "{{name}} ({{branch}}"?',

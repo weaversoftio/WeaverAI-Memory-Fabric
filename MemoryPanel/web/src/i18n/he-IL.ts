@@ -473,7 +473,7 @@ export const heIL = {
   'code.register.caption': 'רישום מאגר',
   'code.register.gitUrl': 'כתובת Git',
   'code.register.gitUrlExtra':
-    'כתובת HTTPS שמסתיימת ב-‎.git. למאגר פרטי הוסף אסימון גישה למטה — אל תשים את האסימון בכתובת.',
+    'הזינו כתובת HTTPS לשכפול שמסתיימת ב-‎.git או ב-‎/_git/repo (Azure DevOps/TFS). הזינו אסימון גישה בשדה למטה בלבד.',
   'code.register.gitUrlPlaceholder': 'https://gitlab.example.com/namespace/repo.git',
   'code.register.branch': 'ענף',
   'code.register.token': 'אסימון גישה (מאגר פרטי)',
@@ -487,9 +487,9 @@ export const heIL = {
   'code.register.sshWarning':
     'כתובות מאגר בפורמט SSH אינן נתמכות בגרסה זו. השתמש בפורמט HTTPS (לדוגמה https://gitlab.example.com/namespace/repo.git).',
   'code.register.urlError':
-    'הזן כתובת מאגר Git תקינה מסוג HTTP(S) שמסתיימת ב-‎.git (לדוגמה https://gitlab.example.com/namespace/repo.git). אסור להשתמש ברווחים.',
+    'הזינו כתובת HTTPS שמסתיימת ב-‎.git או ב-‎/_git/repo. החליפו רווחים ב-‎%20.',
   'code.register.invalidUrl':
-    'הזן כתובת מאגר Git תקינה מסוג HTTPS שמסתיימת ב-‎.git (לדוגמה https://gitlab.example.com/namespace/repo.git). אסור להשתמש ברווחים.',
+    'הזינו כתובת HTTPS שמסתיימת ב-‎.git או ב-‎/_git/repo. החליפו רווחים ב-‎%20.',
   'code.register.submitting': 'רושם…',
   'code.register.submit': 'רישום',
   'code.confirm.delete': 'האם למחוק את המאגר "{{name}} ({{branch}})"?',

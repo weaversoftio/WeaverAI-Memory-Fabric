@@ -8,16 +8,17 @@
 export type { SubView, ViewMode, StatusFilter, ScopeTab } from '@/lib/asset-common';
 export { formatShortTime } from '@/lib/asset-common';
 
-/**
- * Validate whether this is a legal HTTP(S) Git repository URL (regex match).
- * Requirements: http/https protocol, host containing a dot (a real domain), path without spaces and ending in .git.
- * Uses a regex rather than URL parsing - new URL() accepts spaces in the path (e.g. /a b/repo.git)
- * and does not enforce the .git suffix, neither of which meets the strict constraints of code graph registration.
- * SSH (git@...) is not judged true here - the caller gives a separate "SSH not supported yet" hint.
- */
-const GIT_HTTP_URL_RE = /^https?:\/\/[^\s/]+\.[^\s/]+\/[^\s]+\.git$/i;
+// Azure DevOps and TFS clone URLs use /_git/<repo> without a .git suffix.
 export function isValidGitHttpUrl(raw: string): boolean {
-  return GIT_HTTP_URL_RE.test(raw.trim());
+  const value = raw.trim();
+  if (!value.startsWith('https://') || /[\s\\?#]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    if (!url.hostname.includes('.') || url.password) return false;
+    return /\/[^/]+\.git$/i.test(url.pathname) || /\/_git\/[^/]+\/?$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
 }
 
 /**
