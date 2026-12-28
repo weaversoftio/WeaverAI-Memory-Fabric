@@ -112,7 +112,7 @@ Existing information → Reusable memory assets → Fewer turns → Less rework 
 - **Wiki** turns product docs, design specs, and ops runbooks into structured pages with a link graph. (Inspired by Karpathy's LLM knowledge base.)
 
 - **CodeGraph** indexes code symbols, files, call relationships, and impact paths.
-<img src="assets/images/codegraph.png" alt="CodeGraph repository metrics, Code Search and Code Explore" />
+<img src="assets/images/codegraph-overview.png" alt="CodeGraph repository metrics, Code Search and Code Explore" />
 
 - Agents can search, read, inspect callers/callees, and perform impact analysis before modifying code.
 
@@ -125,7 +125,7 @@ Existing information → Reusable memory assets → Fewer turns → Less rework 
 - `private` belongs strictly to the Owner; `team` is visible to all team members; `restricted` grants precise access via User / Role / Agent ACLs.
 - Two role layers: **global System Admin** manages users and teams (creating teams, adding members) and can also use Wiki, CodeGraph, Skill, and other asset management features; **Team-level roles** include Admin (team manager) and Member (regular member), responsible for asset collaboration and access control within a team. Asset ownership is tracked via Owner — the Owner automatically has management permissions for their assets.
 
-<img src="assets/images/asset.png" alt="Skill Asset Management showing Shared and Private visibility controls for agent skills" />
+<img src="assets/images/skill-visibility.png" alt="Skill Asset Management showing Shared and Private visibility controls for agent skills" />
 
 
 ## Cold Start: Load the Save File, Then Get to Work
