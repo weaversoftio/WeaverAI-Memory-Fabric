@@ -7,6 +7,7 @@
  */
 
 import { join } from "node:path";
+import { markPolicyCurrent, policyCurrent } from "./source-fetcher/index-policy.js";
 import { mkdirSync, existsSync, rmSync } from "node:fs";
 import pLimit from "p-limit";
 
@@ -96,6 +97,7 @@ export function createKnowledgeModule(config: KnowledgeModuleConfig): KnowledgeM
     set(id: string, inst: CodeGraphInstance) { _poolMap.set(id, inst); },
     delete(id: string) { _poolMap.delete(id); },
     async loadIfMissing(id: string, dir: string) {
+      if (!policyCurrent(dir)) return undefined;
       if (_poolMap.has(id)) return _poolMap.get(id);
       try {
         const instance = await openIndex(dir);
@@ -125,7 +127,18 @@ export function createKnowledgeModule(config: KnowledgeModuleConfig): KnowledgeM
     let didIncrementalSync = false;
     let version: string | null = null;
 
-    if (isExistingRepo) {
+    const rebuild = isExistingRepo && !policyCurrent(dir);
+    if (rebuild) {
+      // A legacy index may contain text for files no longer in the working tree.
+      // Never let incremental indexing reuse it, even if the Git commit is unchanged.
+      const previous = instancePool.get(codeGraphId);
+      instancePool.delete(codeGraphId);
+      if (previous) closeIndex(previous);
+      setInternalStatus("fetching");
+      version = (await fetcher.sync(repoUrl, branch, dir)).version;
+      rmSync(join(dir, ".codegraph"), { recursive: true, force: true });
+    }
+    if (isExistingRepo && !rebuild) {
       try {
         setInternalStatus("fetching");
         const res = await fetcher.sync(repoUrl, branch, dir);
@@ -148,13 +161,15 @@ export function createKnowledgeModule(config: KnowledgeModuleConfig): KnowledgeM
     }
 
     if (!didIncrementalSync) {
-      mkdirSync(dir, { recursive: true });
-      setInternalStatus("cloning");
-      const res = await fetcher.fetch(repoUrl, branch, dir);
-      version = res.version;
+      if (!rebuild) {
+        mkdirSync(dir, { recursive: true });
+        setInternalStatus("cloning");
+        version = (await fetcher.fetch(repoUrl, branch, dir)).version;
+      }
 
       setInternalStatus("indexing");
       const instance = await indexProject(dir);
+      try { await markPolicyCurrent(dir); } catch (err) { closeIndex(instance); throw err; }
       instancePool.set(codeGraphId, instance);
     }
 
@@ -243,6 +258,10 @@ export function createKnowledgeModule(config: KnowledgeModuleConfig): KnowledgeM
       const allSynced = store.listSyncedCodeGraphs();
       for (const row of allSynced) {
         const dir = join(dataDir, row.service_id, row.team_id, row.code_graph_id);
+        if (!policyCurrent(dir)) {
+          log.warn("[code-graph] Index policy changed. Run Sync to rebuild before access.");
+          continue;
+        }
         try {
           const instance = await openIndex(dir);
           instancePool.set(row.code_graph_id, instance);

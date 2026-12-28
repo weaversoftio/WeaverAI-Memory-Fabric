@@ -343,26 +343,13 @@ export class KnowledgeToolsInjector implements InjectionHook {
     try {
       const client = this.clientOverride ?? getCoreKnowledgeClient(this.config.coreSkill);
 
-      console.log(`${TAG} ${phase} team=${teamId} agent=${agentId ?? "(none)"} userKey=${userKey ? "(set)" : "(none)"} space=${spaceId ?? "(none)"} session=${telemetryContext.sessionKey ?? "(none)"}`);
-
-      // Per-agent (preferred): meta binding -> asset_ids -> join details by id.
-      // serviceId passes spaceId through (same as SkillInjector: `/{agent}/{spaceId}/...`).
-      let resources: KnowledgeItem[];
-      let scope: string;
-      if (agentId && userKey) {
-        const ids = await client.listAgentKnowledgeIds(agentId, userKey, { serviceId: spaceId ?? undefined });
-        console.log(`${TAG} ${phase} per-agent path: listAgentKnowledgeIds → ${ids.length} ids [${ids.join(",")}]`);
-        resources = ids.length > 0 ? await client.listKnowledgeByIds(teamId, ids, { serviceId: spaceId ?? undefined }) : [];
-        console.log(`${TAG} ${phase} per-agent path: listKnowledgeByIds → ${resources.length} resources`);
-        scope = `agent:${agentId}`;
-      } else {
-        // Fallback: no caller identity -> full team.
-        // Pass space_id as the kernel tenant routing header (same as SkillInjector).
-        resources = await client.listKnowledge(teamId, { serviceId: spaceId ?? undefined });
-        console.log(`${TAG} ${phase} fallback path: listKnowledge → ${resources.length} resources`);
-        scope = `team:${teamId}`;
-      }
-
+      if (!agentId || !userKey || !sessionId) return [];
+      const serviceId = spaceId || this.config.coreSkill.serviceId;
+      const ids = await client.listAgentKnowledgeIds(agentId, userKey, { serviceId, teamId });
+      if (!ids.length) return [];
+      const scope = JSON.stringify([serviceId, teamId, agentId]);
+      let resources = (await client.listKnowledgeByIds(teamId, ids, { serviceId }))
+        .filter(resource => ids.includes(resource.knowledge_id));
       resources = filterResourcesByCapabilities(resources, assetCapabilities);
       const content = renderKnowledgeToolsBlock(
         resources,
@@ -380,7 +367,7 @@ export class KnowledgeToolsInjector implements InjectionHook {
         },
       }];
     } catch (err) {
-      console.warn(`${TAG} ${phase} failed: ${(err as Error).message}`);
+      console.warn(`${TAG} ${phase} failed`);
       return [];
     }
   }

@@ -320,6 +320,7 @@ export interface KnowledgeConfig {
    * forwards tools/list|call here. Empty → bridge returns 503.
    */
   toolsEndpoint: string;
+  toolsToken?: string; // Hub credential, separate from Core discovery
   serviceToken: string;
   serviceId: string;
   timeoutMs: number;

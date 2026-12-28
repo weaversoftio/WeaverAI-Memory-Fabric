@@ -8,8 +8,7 @@ import { createLogger } from "../logger.js";
 
 const log = createLogger("error-handler");
 
-export function errorHandler(err: Error, c: Context) {
-  const msg = err instanceof Error ? err.message : String(err);
-  log.error(`unhandled error: ${msg}`);
-  return c.json(wrapError(500, msg), 500);
+export function errorHandler(_err: Error, c: Context) {
+  log.error("Unhandled Knowledge API error");
+  return c.json(wrapError(500, "Internal Knowledge API error"), 500);
 }

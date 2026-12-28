@@ -340,7 +340,7 @@ export function buildConfig(overrides: CliOverrides = {}): ProxyConfig {
     },
     redis: {
       enabled: yaml.redis?.enabled ?? DEFAULT_CONFIG.redis.enabled,
-      url: yaml.redis?.url ?? DEFAULT_CONFIG.redis.url,
+      url: process.env.WAMF_REDIS_URL || yaml.redis?.url || DEFAULT_CONFIG.redis.url,
       host: yaml.redis?.host ?? DEFAULT_CONFIG.redis.host,
       port: yaml.redis?.port ?? DEFAULT_CONFIG.redis.port,
       password: yaml.redis?.password ?? DEFAULT_CONFIG.redis.password,
@@ -471,6 +471,7 @@ export function buildConfig(overrides: CliOverrides = {}): ProxyConfig {
     knowledge: {
       enabled: yaml.knowledge?.enabled ?? DEFAULT_CONFIG.knowledge.enabled,
       endpoint: yaml.knowledge?.endpoint ?? DEFAULT_CONFIG.knowledge.endpoint,
+      toolsToken: process.env.KNOWLEDGE_TOOLS_KEY || expandEnv(yaml.knowledge?.toolsToken ?? ""),
       toolsEndpoint: yaml.knowledge?.toolsEndpoint ?? DEFAULT_CONFIG.knowledge.toolsEndpoint,
       serviceToken: yaml.knowledge?.serviceToken ?? DEFAULT_CONFIG.knowledge.serviceToken,
       serviceId: yaml.knowledge?.serviceId ?? DEFAULT_CONFIG.knowledge.serviceId,
@@ -553,7 +554,7 @@ export function buildConfig(overrides: CliOverrides = {}): ProxyConfig {
  * Expand `${VAR}` / `${VAR:-default}` references in a string using
  * `process.env`. Missing vars with no default become an empty string.
  *
- * Deliberately scoped narrowly (only called from `systemUsers` today) to
+ * Deliberately scoped narrowly (only for designated credential and system user fields) to
  * avoid changing the semantics of other fields where a literal `${...}`
  * might already be in use (regex-adjacent config, prompts, etc).
  */

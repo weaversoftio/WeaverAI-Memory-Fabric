@@ -8,17 +8,18 @@ function testConfig() {
   const config = structuredClone(DEFAULT_CONFIG);
   config.admin.apiKey = "knowledge-bridge-test-secret";
   config.knowledge.enabled = true;
-  config.knowledge.serviceToken = "ks-token";
+  config.knowledge.serviceToken = "core-token";
+  config.knowledge.toolsToken = "ks-token";
   config.knowledge.toolsEndpoint = "http://hub.test:8424";
   config.knowledge.serviceId = "default";
   config.upstream.url = "http://upstream.test/v1";
   return config;
 }
 
-async function seedSession(sessionId = "sess-kg"): Promise<void> {
-  await getSessionStore().set(`codebuddy:${sessionId}`, {
+async function seedSession(sessionId = "sess-kg", source = "codebuddy"): Promise<void> {
+  await getSessionStore().set(`${source}:${sessionId}`, {
     status: "initialized",
-    keyId: `codebuddy:${sessionId}`,
+    keyId: `${source}:${sessionId}`,
     startedAt: Date.now(),
     attemptCount: 1,
     sessionInfo: {
@@ -26,6 +27,7 @@ async function seedSession(sessionId = "sess-kg"): Promise<void> {
       team_id: "team-1",
       agent_id: "agt-1",
       user_id: "user-1",
+      user_key: "fixture-key",
       space_id: "default",
     },
   });
@@ -45,11 +47,61 @@ afterEach(() => {
   __resetSessionStoreForTests();
 });
 
+function grant(team = "team-1", allocated = true) {
+  return Response.json({ code: 0, data: {
+    agent: { agent_id: "agt-1", team_id: team, status: "active" },
+    items: allocated ? [{ asset_id: "cg-p5cqar13", asset_type: "code_graph", status: "approved" }] : [],
+    limit: 100, offset: 0, total: allocated ? 1 : 0,
+  } });
+}
+
 describe("knowledge-bridge", () => {
-  it("forwards tools/list to MemoryKnowledge with session tenant headers", async () => {
-    initBridgeSecret("knowledge-bridge-test-secret");
+  it("rejects unsigned, invalid and uninitialized sessions before contacting services", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    const app = createApp(testConfig());
+    for (const signature of ["", "invalid", signBridgeSession("sess-kg", "default")]) {
+      const res = await app.request("/knowledge-bridge/v3/tools/list", {
+        method: "POST", headers: { ...signedHeaders(), [BRIDGE_SIG_HEADER]: signature },
+        body: JSON.stringify({ knowledge_id: "cg-p5cqar13" }),
+      });
+      expect(res.status).toBe(401);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a different signed tenant before contacting Core or Hub", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    const app = createApp(testConfig());
     await seedSession();
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    const res = await app.request("/knowledge-bridge/v3/tools/list", {
+      method: "POST", headers: signedHeaders("sess-kg", "other"),
+      body: JSON.stringify({ knowledge_id: "cg-p5cqar13" }),
+    });
+    expect(res.status).toBe(403);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("rechecks bindings on call, denying revocation, wrong team and Core failure", async () => {
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(grant()).mockResolvedValueOnce(Response.json({ code: 0 }))
+      .mockResolvedValueOnce(grant("team-1", false)).mockResolvedValueOnce(grant("other"))
+      .mockRejectedValueOnce(new Error("offline"));
+    const app = createApp(testConfig());
+    await seedSession();
+    for (const expected of [200, 403, 403, 403]) {
+      const res = await app.request("/knowledge-bridge/v3/tools/call", {
+        method: "POST", headers: { ...signedHeaders(), "x-wamf-team-id": "other" },
+        body: JSON.stringify({ knowledge_id: "cg-p5cqar13", tool_name: "explore" }),
+      });
+      expect(res.status).toBe(expected);
+    }
+    expect(spy.mock.calls.filter(([u]) => String(u).includes("hub.test"))).toHaveLength(1);
+  });
+
+  it.each(["codebuddy", "claude-code", "codex"])("forwards %s tools/list with session tenant headers", async source => {
+    initBridgeSecret("knowledge-bridge-test-secret");
+    await seedSession("sess-kg", source);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(grant()).mockResolvedValue(
       new Response(JSON.stringify({ code: 0, message: "ok", data: { tools: [{ name: "explore" }] } }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -64,6 +116,9 @@ describe("knowledge-bridge", () => {
     expect(res.status).toBe(200);
     const ksCall = fetchMock.mock.calls.find(([url]) => String(url).includes("hub.test:8424"));
     expect(ksCall).toBeDefined();
+    const coreHeaders = new Headers(fetchMock.mock.calls[0][1]?.headers as HeadersInit);
+    expect(coreHeaders.get("authorization")).toBe("Bearer core-token");
+    expect(coreHeaders.get("x-wamf-user-key")).toBe("fixture-key");
     expect(String(ksCall![0])).toBe("http://hub.test:8424/v3/tools/list");
     const sent = new Headers(ksCall![1]?.headers as HeadersInit);
     expect(sent.get("x-wamf-service-id")).toBe("default");

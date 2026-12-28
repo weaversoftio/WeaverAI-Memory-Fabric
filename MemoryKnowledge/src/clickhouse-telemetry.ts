@@ -4,10 +4,8 @@ import type { ClickHouseTelemetryConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 
 const log = createLogger("clickhouse-telemetry");
-const REQUEST_BODY_MAX_BYTES = 512;
 const MAX_BUFFER_ROWS = 10_000;
 const RETAINED_BUFFER_ROWS = 5_000;
-const SENSITIVE_KEY_PATTERN = /(?:authorization|api[_-]?key|access[_-]?token|password|secret|token|credential)/i;
 
 export interface ToolCallLogRow {
   timestamp: string;
@@ -57,16 +55,6 @@ function parseTurnSeq(value: string): number {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
 }
 
-function redact(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redact);
-  if (!value || typeof value !== "object") return value;
-  const output: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    output[key] = SENSITIVE_KEY_PATTERN.test(key) ? "[REDACTED]" : redact(child);
-  }
-  return output;
-}
-
 function truncateUtf8(value: string, maxBytes: number): string {
   const bytes = Buffer.from(value, "utf8");
   if (bytes.length <= maxBytes) return value;
@@ -78,9 +66,9 @@ export function sanitizeToolCallBody(rawBody: string): { body: string; toolName:
   try {
     const parsed = JSON.parse(rawBody) as Record<string, unknown>;
     const rawToolName = typeof parsed.tool_name === "string" ? parsed.tool_name : parsed.name;
-    const toolName = typeof rawToolName === "string" ? rawToolName.slice(0, 128) : "";
+    const toolName = typeof rawToolName === "string" && /^[a-z_]{1,64}$/.test(rawToolName) ? rawToolName : "";
     return {
-      body: truncateUtf8(JSON.stringify(redact(parsed)), REQUEST_BODY_MAX_BYTES),
+      body: "",
       toolName,
     };
   } catch {
@@ -267,27 +255,8 @@ export function createKnowledgeTelemetryMiddleware(
 ): MiddlewareHandler {
   return async (c, next) => {
     const startedAt = performance.now();
-    // The outer access logger has already consumed the raw stream and populated
-    // Hono's body cache. Prefer that cache; cloning an already-consumed Request
-    // throws synchronously with `TypeError: unusable` in Node/Undici.
-    const bodyCache = c.req.bodyCache as unknown as {
-      text?: string | Promise<string>;
-      json?: unknown | Promise<unknown>;
-    };
-    let bodyPromise: Promise<string>;
-    if (bodyCache.text !== undefined) {
-      bodyPromise = Promise.resolve(bodyCache.text).catch(() => "");
-    } else if (bodyCache.json !== undefined) {
-      bodyPromise = Promise.resolve(bodyCache.json)
-        .then((body) => JSON.stringify(body))
-        .catch(() => "");
-    } else {
-      try {
-        bodyPromise = c.req.raw.clone().text().catch(() => "");
-      } catch {
-        bodyPromise = Promise.resolve("");
-      }
-    }
+    // Use Hono’s cached text so the route can still parse JSON.
+    const bodyPromise = c.req.text().catch(() => "");
     await next();
     telemetry.recordToolCall({
       headers: c.req.raw.headers,

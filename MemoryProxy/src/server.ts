@@ -1,5 +1,6 @@
 /** Hono app factory — registers all routes. */
 
+import { createIntegrationDiagnostics, sharedSessionsReady } from "./integration-diagnostics.js";
 import { Hono, type MiddlewareHandler } from "hono";
 import { handleChatCompletions } from "./handler.js";
 import { handleAnthropicMessages } from "./anthropicHandler.js";
@@ -22,7 +23,25 @@ import type { ProxyConfig } from "./types.js";
 
 export function createApp(config: ProxyConfig): Hono {
   const app = new Hono();
-  initBridgeSecret(config.admin?.apiKey);
+  initBridgeSecret(process.env.WAMF_BRIDGE_SIGNING_KEY || config.admin?.apiKey);
+  const diagnostics = createIntegrationDiagnostics(config);
+  app.get("/health/live", c => c.json({ status: "ok" }));
+  app.get("/health/ready", c => {
+    const ready = process.env.WAMF_REQUIRE_SHARED_SESSIONS !== "true" || sharedSessionsReady(config);
+    return c.json({ status: ready ? "ready" : "shared sessions unavailable" }, ready ? 200 : 503);
+  });
+  app.get("/internal/diagnostics", async c => {
+    const result = checkAdminAuth(c, process.env.WAMF_DIAGNOSTICS_KEY || "");
+    if (result !== "ok") return adminAuthError(c, result);
+    c.header("Cache-Control", "no-store");
+    return c.json(await diagnostics.report());
+  });
+  app.use("*", async (c, next) => {
+    await next();
+    if (c.req.method !== "POST") return;
+    if (c.req.path.endsWith("/v1/embeddings")) diagnostics.record("Embeddings", c.res.status);
+    if (/\/v1\/(messages|responses|chat\/completions)$/.test(c.req.path)) diagnostics.record("LLM", c.res.status);
+  });
 
   // Eagerly activate storage/bindingRepo so bridge-only requests (no main
   // /v1/messages hits yet) can still recover session state via L2 fallthrough
@@ -89,9 +108,9 @@ export function createApp(config: ProxyConfig): Hono {
     const degraded = !!config.storage?.enabled && eff.effective !== eff.requested;
     const body = {
       status: "ok",
-      version: "0.2.0",
-      upstream: config.upstream.url,
-      opik: config.opik.enabled ? config.opik.url : "disabled",
+      version: process.env.WAMF_PROXY_VERSION || "unknown",
+      upstream: config.upstream.url ? "configured" : "disabled",
+      opik: config.opik.enabled ? "enabled" : "disabled",
       costGuard: config.costGuard.enabled ? "enabled" : "disabled",
       rateLimit: config.rateLimit.tpm > 0 || config.rateLimit.qpm > 0 ? "enabled" : "disabled",
       storage: {
@@ -99,7 +118,7 @@ export function createApp(config: ProxyConfig): Hono {
         requested: eff.requested,
         effective: eff.effective,
         degraded,
-        ...(eff.error ? { lastError: eff.error } : {}),
+        ...(eff.error ? { lastError: "Storage initialization failed" } : {}),
       },
     };
     return c.json(body, 200);
@@ -136,18 +155,18 @@ export function createApp(config: ProxyConfig): Hono {
 // Skill bridge: LLM curls land here, proxy injects auth + identity, forwards to core.
   // MUST be registered before the agent-prefixed `/:agent/v1/*` routes below.
   const bridgeHandler = createSkillBridgeHandler(config);
-  app.post("/skill-bridge/*", (c) => bridgeHandler(c));
+  app.post("/skill-bridge/*", (c) => diagnostics.bridge("Skills", bridgeHandler(c)));
 
   // Memory bridge: same pattern but reverse-proxies the wamf L0/L1/L2/L3 read-only endpoints.
   // Let the LLM use Bash to call <proxy>/memory-bridge/v3/atomic/search etc., with the proxy injecting identity.
   const memoryBridgeHandler = createMemoryBridgeHandler(config);
-  app.post("/memory-bridge/*", (c) => memoryBridgeHandler(c));
+  app.post("/memory-bridge/*", (c) => diagnostics.bridge("Memory", memoryBridgeHandler(c)));
 
   // Knowledge bridge: wiki / code-graph tools/list|call. Hub:8424 is not on the
   // public route and is NetworkPolicy-locked to this release; the LLM curls the
   // public proxy, which forwards with session identity.
-  const knowledgeBridgeHandler = createKnowledgeBridgeHandler(config);
-  app.post("/knowledge-bridge/*", (c) => knowledgeBridgeHandler(c));
+  const knowledgeBridgeHandler = createKnowledgeBridgeHandler(config, { observe: diagnostics.record });
+  app.post("/knowledge-bridge/*", (c) => diagnostics.bridge("Knowledge", knowledgeBridgeHandler(c)));
 
   // -- Ops endpoint (registered before the catch-all `POST /*`) ----------------
   // /v3/instance/proxy-destroy -- when an instance is destroyed, clean up the proxy-side storage cache.

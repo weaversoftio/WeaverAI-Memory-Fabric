@@ -65,8 +65,6 @@ export function createApp() {
 
   // /v3 prefix applied once here — routes define paths without prefix
   const api = new Hono();
-  // Service-to-service auth: when serviceKey is non-empty, every /v3 endpoint except the read-only whitelist requires
-  // Bearer auth (fail-closed); an empty key allows everything (backward compatible).
   // /health, /docs and /openapi.json are mounted outside api and stay open.
   api.use("*", createServiceAuthMiddleware(config.auth, config.apiPrefix));
   // Only Agent tool executions are usage telemetry; health/admin/ingest remain excluded.
@@ -135,15 +133,7 @@ async function startServer(): Promise<void> {
   log.info(`DB path: ${config.dbPath}`);
   log.info(`API prefix: ${config.apiPrefix}`);
   log.info(`ClickHouse telemetry: ${config.clickhouse.enabled ? "enabled" : "disabled"}`);
-  // Security posture: an empty key only warns and does not refuse to start (backward compatible), consistent with the Core gateway's default-open semantics.
-  if (config.auth.serviceKey) {
-    log.info("Service auth: enabled (KNOWLEDGE_SERVICE_KEY) — write/admin endpoints require Bearer");
-  } else {
-    log.warn(
-      "Service auth: DISABLED — KNOWLEDGE_SERVICE_KEY is empty, all /v3 endpoints are open. " +
-        "Set it for any shared or production deployment.",
-    );
-  }
+  if (!config.auth.serviceKey.trim()) log.warn("KNOWLEDGE_SERVICE_KEY missing: API unavailable");
 
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     log.info(`Knowledge service listening on http://localhost:${info.port}`);

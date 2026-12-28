@@ -20,6 +20,7 @@ import {
 } from '@/components/ui';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { IntegrationDiagnostics } from '@/components/IntegrationDiagnostics';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { type TeamRole } from '@/services/useCurrentRole';
 import { TeamSwitcher } from './TeamSwitcher';
@@ -27,12 +28,14 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 import './style.css';
 
 export function GlobalHeader({
+  isAdmin,
   userRole,
   currentUser,
   currentUserId,
   instanceName,
   onLogout,
 }: {
+  isAdmin: boolean;
   userRole: TeamRole | null;
   currentUser: string;
   currentUserId?: string;
@@ -43,6 +46,7 @@ export function GlobalHeader({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -100,6 +104,9 @@ export function GlobalHeader({
               >
                 {t('header.aiConnection')}
               </List.Item>
+              {isAdmin && <List.Item onClick={() => { close(); setDiagnosticsOpen(true); }}>
+                {t('header.diagnostics')}
+              </List.Item>}
               <List.Item
                 onClick={() => {
                   close();
@@ -123,6 +130,7 @@ export function GlobalHeader({
         />
       )}
 
+      {isAdmin && diagnosticsOpen && <IntegrationDiagnostics onClose={() => setDiagnosticsOpen(false)} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </header>
   );

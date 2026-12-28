@@ -1,0 +1,17 @@
+.integration-report { font-size: 14px; max-height: 69vh; overflow: auto; padding-inline-end: 8px; }
+.integration-report header, .integration-report summary { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.integration-report header { justify-content: space-between; font-variant-numeric: tabular-nums; }
+.integration-report button { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.integration-report button:disabled { opacity: .6; cursor: wait; }
+.integration-report details { border-block-start: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.integration-report summary { cursor: pointer; list-style: none; }
+.integration-report summary::before { content: '+'; width: 12px; }
+.integration-report details[open] summary::before { content: '−'; }
+.integration-report strong { margin-inline-start: auto; font-size: 12px; font-weight: 500; text-transform: capitalize; }
+.integration-report strong::before { content: ''; display: inline-block; margin-inline-end: 6px; width: 8px; height: 8px; border-radius: 50%; background: #939da9; }
+.integration-report [data-state="available"]::before { background: #0d9972; }
+.integration-report [data-state="failed"]::before { background: #d54b42; }
+.integration-report [data-state="configured"]::before { background: #4186d1; }
+.integration-report p, .integration-report footer { font-size: 13px; line-height: 1.55; opacity: .85; margin: 4px 0 12px; }
+.integration-report details p { padding-inline-start: 24px; }
+.integration-report footer { font-family: monospace; margin-block-start: 16px; overflow-wrap: anywhere; }

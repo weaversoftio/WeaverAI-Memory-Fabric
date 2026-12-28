@@ -9,6 +9,7 @@ if (!process.version.startsWith("v22.")) {
   process.exit(1);
 }
 
+import { validateIntegrationConfig } from "./integration-config.js";
 import { serve } from "@hono/node-server";
 import { buildConfig, parseArgv } from "./config.js";
 import { createApp } from "./server.js";
@@ -36,6 +37,7 @@ import { flushPendingWrites, pendingWriteCount } from "./wamf/pending-writes.js"
 
 const overrides = parseArgv(process.argv);
 const config = buildConfig(overrides);
+validateIntegrationConfig(config, process.env.WAMF_EXTERNAL_CLIENTS === "true");
 
 // ── Initialize structured logging system ─────────────────────────────────────
 initLogger({

@@ -111,7 +111,7 @@ export class CoreKnowledgeClient {
     }
 
     let fresh: T | null = null;
-    let fetchErr: unknown = null;
+    let fetchErr: unknown;
     try {
       fresh = await doFetch();
     } catch (err) {
@@ -126,8 +126,7 @@ export class CoreKnowledgeClient {
 
     const stale = this.lastGood.get(cacheKey) as T | undefined;
     if (stale !== undefined) {
-      const reason = fetchErr instanceof Error ? fetchErr.message : "empty result";
-      console.warn(`${TAG} stale-if-error for ${cacheKey} (reason: ${reason})`);
+      console.warn(TAG, "Using cached Knowledge metadata");
       return stale;
     }
 
@@ -170,6 +169,7 @@ export class CoreKnowledgeClient {
     let resp: Response;
     try {
       resp = await this.fetcher(url, {
+        redirect: "error",
         method: "POST",
         headers,
         body: JSON.stringify({ team_id: teamId, pagination: { limit: 200 } }),
@@ -181,8 +181,7 @@ export class CoreKnowledgeClient {
     }
 
     if (!resp.ok) {
-      const text = await resp.text().catch(() => "");
-      console.warn(`${TAG} listKnowledge HTTP ${resp.status}: ${text.slice(0, 200)}`);
+      console.warn(TAG, "Core request failed", resp.status);
       return null;
     }
 
@@ -235,40 +234,40 @@ export class CoreKnowledgeClient {
   }
 
   /**
-   * Get the set of knowledge asset_ids (= knowledge_id) bound to an agent.
-   * Goes through kernel meta `/v3/meta/agent-fixed-asset/list-with-detail` (ForCaller, requires user-key).
-   * Filters asset_type in {llm_wiki, code_graph}. On failure / no user-key -> [].
-   *
-   * @param opts.serviceId Per-call override; callers with a spaceId must pass it.
+   * Always resolve the caller's current visible bindings. Never reuse discovery
+   * cache entries or stale data for an authorization decision.
    */
   async listAgentKnowledgeIds(
-    agentId: string,
-    userKey: string,
-    opts: { serviceId?: string } = {},
+    agentId: string, userKey: string, opts: { serviceId?: string; teamId?: string } = {},
   ): Promise<string[]> {
-    if (!agentId || !userKey) return [];
-
-    const effectiveServiceId = opts.serviceId || this.serviceId;
-    // userKey is not part of the key - an agent's fixed-asset bindings are an agent-level view.
-    const cacheKey = `listAgentIds:${agentId}:${effectiveServiceId}`;
-
-    const result = await this._cachedFetch<string[]>(cacheKey, async () => {
-      const env = await this._post<{ items?: Array<{ asset_id: string; asset_type: string; status?: string }> }>(
-        `${this.endpoint}/v3/meta/agent-fixed-asset/list-with-detail`,
-        // asset_types is filtered server-side - unrelated types (skill / chat_memory) no longer use up page quota,
-        // avoiding wiki/code_graph being pushed out of the default limit=20 by skills and never retrieved.
-        // Depends on core commit da04d194 (feat/meta asset_types filter).
-        { agent_id: agentId, apply_visibility_filter: true, touch_usage: false, asset_types: ["llm_wiki", "code_graph"] },
-        { "x-wamf-user-key": userKey },
-        opts.serviceId,
-      );
-      if (!env) return null;
-      const items = env.data?.items ?? [];
-      return items
-        .filter((it) => it.status !== "archived" && it.status !== "deprecated" && it.status !== "failed")
-        .map((it) => it.asset_id);
-    });
-    return result ?? [];
+    const serviceId = opts.serviceId || this.serviceId;
+    if (!serviceId || !agentId || !userKey) return [];
+    const ids: string[] = [];
+    type Page = {
+      agent: { agent_id: string; team_id: string; status: string };
+      items: Array<{ asset_id: string; asset_type: string; status: string }>;
+      offset: number; limit: number; total: number;
+    };
+    let offset = 0;
+    do {
+      const page: Page | undefined = (await this._post<Page>(
+        this.endpoint + "/v3/meta/agent-fixed-asset/list-with-detail",
+        { agent_id: agentId, apply_visibility_filter: true, touch_usage: false,
+          asset_types: ["llm_wiki", "code_graph"], offset, limit: 100 },
+        { "x-wamf-user-key": userKey }, serviceId,
+      ))?.data;
+      if (page?.agent?.agent_id !== agentId || (opts.teamId && page.agent.team_id !== opts.teamId) ||
+          page.agent.status !== "active" || !Array.isArray(page.items)) return [];
+      if (page.offset !== offset || !Number.isSafeInteger(page.limit) || page.limit <= 0 ||
+          !Number.isSafeInteger(page.total)) return [];
+      for (const item of page.items) {
+        if (["llm_wiki", "code_graph"].includes(item.asset_type) &&
+            ["approved", "candidate", "draft"].includes(item.status)) ids.push(item.asset_id);
+      }
+      offset += page.limit;
+      if (offset >= page.total) return ids;
+    } while (offset < 10000);
+    return [];
   }
 
   private async _post<T>(
@@ -286,29 +285,29 @@ export class CoreKnowledgeClient {
     let resp: Response;
     try {
       resp = await this.fetcher(url, {
+        redirect: "error",
         method: "POST",
         headers,
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.defaultTimeoutMs),
       });
     } catch (err) {
-      console.warn(`${TAG} POST ${url} fetch failed: ${(err as Error).message}`);
+      console.warn(TAG, "Core request failed");
       return null;
     }
     if (!resp.ok) {
-      const text = await resp.text().catch(() => "");
-      console.warn(`${TAG} POST ${url} HTTP ${resp.status}: ${text.slice(0, 200)}`);
+      console.warn(TAG, "Core request failed", resp.status);
       return null;
     }
     try {
       const env = (await resp.json()) as CoreEnvelope<T>;
       if (env.code !== 0) {
-        console.warn(`${TAG} POST ${url} envelope error ${env.code}: ${env.message ?? ""}`);
+        console.warn(TAG, "Core request failed");
         return null;
       }
       return env;
     } catch (err) {
-      console.warn(`${TAG} POST ${url} non-JSON: ${(err as Error).message}`);
+      console.warn(TAG, "Core request failed");
       return null;
     }
   }

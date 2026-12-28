@@ -47,14 +47,29 @@ spec:
             - name: knowledge
               containerPort: 8424
           env:
+            - name: WAMF_DIAGNOSTICS_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-secrets, key: diagnostics-key }
+            - name: WAMF_PROXY_VERSION
+              value: {{ .Chart.AppVersion | quote }}
+            - name: WAMF_PROXY_REVISION
+              value: {{ dig "proxy" "revision" "unknown" .Values.release.components | quote }}
+            - name: WAMF_DIAGNOSTICS_PROXY
+              value: http://{{ include "am.proxy" . }}:8096
+            - name: WAMF_DIAGNOSTICS_INSTANCE
+              value: {{ .Values.serviceId | quote }}
+            - name: WAMF_HUB_REVISION
+              value: {{ dig "hub" "revision" "unknown" .Values.release.components | quote }}
+            - name: WAMF_CORE_REVISION
+              value: {{ dig "core" "revision" "unknown" .Values.release.components | quote }}
             - name: PANEL_PORT
               value: "8125"
             - name: KNOWLEDGE_PORT
               value: "8424"
             - name: REMOTE_INSTANCE_ID
-              value: default
+              value: {{ .Values.serviceId | quote }}
             - name: REMOTE_INSTANCE_NAME
-              value: default
+              value: {{ .Values.serviceId | quote }}
             # In-cluster address the panel/agents use to reach knowledge tools (must end in /v3).
             - name: KNOWLEDGE_PUBLIC_BASE_URL
               value: http://{{ $h }}:8424/v3
@@ -73,7 +88,14 @@ spec:
                   key: llm-api-key
             - name: KNOWLEDGE_LLM_BINDING_SYNC
               value: "0"
-            # Knowledge's write routes need this Bearer; the panel sends it (KNOWLEDGE_AUTH_TOKEN)
+            - name: WAMF_INDEX_EXCLUSIONS
+              value: {{ .Values.indexExclusions | toJson | quote }}
+            - name: KNOWLEDGE_TOOLS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: knowledge-tools-key
+            # The panel sends KNOWLEDGE_AUTH_TOKEN for management calls
             # and Knowledge signs its status callbacks to the panel with it.
             - name: KNOWLEDGE_SERVICE_KEY
               valueFrom:

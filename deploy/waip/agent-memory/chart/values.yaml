@@ -3,8 +3,8 @@
 
 images:
   core: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-core:0.2.4
-  hub: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:2.0.6
-  proxy: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:2.0.6
+  hub: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-hub:2.0.8
+  proxy: zot.platform.weaversoft.io/apps/weaverai-memory-fabric-proxy:2.0.8
   pullPolicy: IfNotPresent   # tags are immutable per build
 
 # One OpenAI-compatible endpoint for everything: memory extraction (core),
@@ -14,6 +14,15 @@ llm:
   model: gpt-5.6-luna
   apiKey: ""                 # sensitive — supplied by the pipeline, never committed
 
+externalClients: true  # Set false only for internal development.
+serviceId: default
+proxyReplicas: 1
+# Existing Secret with a 'url' key pointing to a dedicated Redis database.
+sessionRedisSecret: ""
+# Additional case-insensitive filename globs. Mandatory exclusions always apply.
+indexExclusions: []
+release:
+  components: {}
 publicUrls:
   proxy: ""                  # https://<proxy-host> — shown in the panel's "client connection" card
 

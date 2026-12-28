@@ -113,6 +113,7 @@ import { WamfClient } from "../wamf/client.js";
 import { getWamfIdentity } from "../wamf/identity.js";
 import { WamfProfileMemoryInjector } from "./injectors/wamf-profile-memory-injector.js";
 import { WamfToolsInjector } from "./injectors/wamf-tools-injector.js";
+import { knowledgeIssue } from "../integration-config.js";
 import { KnowledgeToolsInjector } from "./injectors/knowledge-tools-injector.js";
 import { AssetReflectionInjector } from "./injectors/asset-reflection-injector.js";
 import type { ProtocolAdapter } from "./adapters/interface.js";
@@ -189,7 +190,7 @@ export function tryActivateRedis(config: ProxyConfig): boolean {
     setSessionRepo(new RedisSessionRepo(redis, ttl));
     setHookCacheRepo(new RedisHookCacheRepo(redis, ttl));
     const store = getSessionStore();
-    store.setBindingRepo(new RedisBindingRepo(redis));
+    store.setBindingRepo(new RedisBindingRepo(redis, undefined, config.wamf.serviceId));
     console.log("[injection] activated Redis storage");
     return true;
   } catch (err) {
@@ -465,14 +466,24 @@ function buildPipelineBundle(config: ProxyConfig): PipelineBundle {
   return { pipeline, registry, hookCacheRepo };
 }
 
-function getOrBuildBundle(config: ProxyConfig): PipelineBundle {
-  const configHash = JSON.stringify({
+function bundleKey(config: ProxyConfig): string {
+  return JSON.stringify({
     injection: config.injection,
     wamf: config.wamf,
     coreSkill: config.coreSkill,
     knowledge: config.knowledge,
     server: config.server,
   });
+}
+
+/** Observe lazy registration without creating a pipeline or warming caches. */
+export function isKnowledgeRegistered(config: ProxyConfig): boolean | undefined {
+  if (!cachedBundle || cachedConfigHash !== bundleKey(config)) return undefined;
+  return cachedBundle.registry.getAll().some(h => h.id === "knowledge-tools-injector");
+}
+
+function getOrBuildBundle(config: ProxyConfig): PipelineBundle {
+  const configHash = bundleKey(config);
   if (cachedBundle && cachedConfigHash === configHash) {
     return cachedBundle;
   }
@@ -517,19 +528,9 @@ export async function prewarmFromConfig(
   }
 }
 
-/**
- * Pure predicate: should the knowledge-tools injector be registered?
- * Exposed for unit tests (registry itself is not publicly introspectable).
- *
- * Conditions (all must hold):
- *   1. `injection.injectors` includes "knowledge"
- *   2. `knowledge.enabled` is true
- *   3. `knowledge.serviceToken` is non-empty
- */
 export function shouldRegisterKnowledgeInjector(config: ProxyConfig): boolean {
   return config.injection.injectors.includes("knowledge")
-    && config.knowledge.enabled
-    && !!config.knowledge.serviceToken;
+    && !knowledgeIssue(config);
 }
 
 /** Test-only: drop the cached pipeline so the next call rebuilds from config. */

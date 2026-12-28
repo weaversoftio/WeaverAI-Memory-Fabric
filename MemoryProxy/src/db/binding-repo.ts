@@ -60,12 +60,13 @@ export class RedisBindingRepo implements BindingRepo {
   constructor(
     private redis: Redis,
     private bindingTtlDays: number = DEFAULT_BINDING_TTL_DAYS,
+    private defaultSpace = "",
   ) {}
 
   async getBinding(spaceId: string, sessionId: string): Promise<SessionBinding | null> {
     try {
-      const all = await this.redis.hgetall(redisKey(spaceId, sessionId));
-      if (!all || Object.keys(all).length === 0) return null;
+      const all = await this.redis.hgetall(redisKey(spaceId || this.defaultSpace, sessionId));
+      if (!all || !["initialized", "bypassed"].includes(all.outcome)) return null;
       return {
         outcome: (all.outcome as "initialized" | "bypassed") || "initialized",
         userId: all.user_id || undefined,
@@ -95,9 +96,10 @@ export class RedisBindingRepo implements BindingRepo {
       if (binding.agentSource) fields.agent_source = binding.agentSource;
       if (binding.userKey) fields.user_key = binding.userKey;
 
-      const key = redisKey(spaceId, sessionId);
-      await this.redis.hset(key, fields);
-      await this.redis.expire(key, ttlSeconds(this.bindingTtlDays));
+      const key = redisKey(spaceId || this.defaultSpace, sessionId);
+      // Replace the binding atomically so absent fields cannot inherit an older identity.
+      await this.redis.multi().del(key).hset(key, fields)
+        .expire(key, ttlSeconds(this.bindingTtlDays)).exec();
     } catch {
       /* ignore */
     }
@@ -105,7 +107,7 @@ export class RedisBindingRepo implements BindingRepo {
 
   async deleteBinding(spaceId: string, sessionId: string): Promise<void> {
     try {
-      await this.redis.del(redisKey(spaceId, sessionId));
+      await this.redis.del(redisKey(spaceId || this.defaultSpace, sessionId));
     } catch {
       /* ignore */
     }
@@ -113,7 +115,7 @@ export class RedisBindingRepo implements BindingRepo {
 
   async touchLastSeen(spaceId: string, sessionId: string): Promise<void> {
     try {
-      const key = redisKey(spaceId, sessionId);
+      const key = redisKey(spaceId || this.defaultSpace, sessionId);
       await this.redis.hset(key, "last_seen", Date.now().toString());
       await this.redis.expire(key, ttlSeconds(this.bindingTtlDays));
     } catch {

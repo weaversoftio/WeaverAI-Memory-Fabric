@@ -152,7 +152,7 @@ export async function executeTool(
   toolName: string,
   params: Record<string, unknown>,
 ): Promise<{ text: string; isError: boolean }> {
-  log.info("executeTool", { toolName, params, projectRoot: instance.projectRoot });
+  log.info("executeTool", { toolName });
 
   // Check the handler instance state
   log.debug("handler state", {
@@ -161,20 +161,20 @@ export async function executeTool(
     hasExecute: typeof instance.handler.execute === "function",
   });
 
-  const result = await instance.handler.execute(toolName, params);
+  // Keep project selection bound to the authorized graph, including after a policy rebuild.
+  const result = await instance.handler.execute(toolName, { ...params, projectPath: instance.projectRoot });
 
   log.debug("executeTool raw result", {
     toolName,
     resultKeys: Object.keys(result || {}),
     contentLength: result?.content?.length,
-    content0: result?.content?.[0],
     isError: result?.isError,
   });
 
   const text = result.content?.[0]?.text ?? "";
   const isError = result.isError ?? false;
 
-  log.info("executeTool response", { toolName, isError, textLength: text.length, textPreview: text.slice(0, 200) });
+  log.info("executeTool response", { toolName, isError, textLength: text.length });
   return { text, isError };
 }
 

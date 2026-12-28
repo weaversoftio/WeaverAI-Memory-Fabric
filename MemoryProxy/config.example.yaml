@@ -411,7 +411,7 @@ creditPricing:
 #   wamf-memory — WAMF L2/L3 memory injection (controlled by wamf.memory.*, see the wamf section).
 injection:
   enabled: true             # whether context injection is enabled (when off, the injectors list below has no effect)
-  injectors: ["skill", "knowledge", "wamf-memory"]   # injectors to enable
+  injectors: ["skill", "wamf-memory"]   # injectors to enable
   # Unified external gateway address: the curl URLs embedded in the <skill_tools> / <wamf_memory_tools>
   # sections the LLM sees all use this as their base. Gateway domain only, **no port**
   # (the port the gateway routes to on the proxy pods is configured by ops on the gateway side, unrelated to this).
@@ -422,7 +422,7 @@ injection:
   # The gateway must pass these two prefixes through to the proxy pods unchanged:
   #   /skill-bridge/**   → proxy /skill-bridge/**
   #   /memory-bridge/**  → proxy /memory-bridge/**
-  externalGatewayUrl: "https://gateway.example.com"
+  # externalGatewayUrl: "https://gateway.example.com"  # required with WAMF_EXTERNAL_CLIENTS=true
 
   # ── Asset reflection mode (for internal effectiveness evaluation; on by default) ─────────────────────────────
   # Same shape as costGuard.markerOptIn, but with the opposite default:
@@ -567,7 +567,8 @@ skill:
 #
 # To turn it off: enabled=false (default); the injector isn't registered and nothing is injected.
 knowledge:
-  enabled: false                        # off by default, same as wamf.enabled
+  enabled: false  # Add knowledge to injection.injectors and supply both credentials.
+  toolsToken: "${KNOWLEDGE_TOOLS_KEY}"
   endpoint: "http://127.0.0.1:8420"     # kernel gateway address (list bound wiki / code-graph assets)
   toolsEndpoint: "http://127.0.0.1:8424" # MemoryKnowledge base (no /v3). knowledge-bridge forwards tools/list|call here
   serviceToken: "local"               # Authorization: Bearer

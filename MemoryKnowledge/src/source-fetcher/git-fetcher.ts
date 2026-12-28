@@ -11,6 +11,7 @@
  *   - Bug fix (plan A): git clean in incremental sync excludes .codegraph/, so the codegraph index DB is not deleted.
  */
 
+import { installIndexPolicy } from "./index-policy.js";
 import simpleGit, { CleanOptions, ResetMode } from "simple-git";
 import type { ISourceFetcher, FetchResult, SourceType } from "./types.js";
 import { gitAuthConfig, gitCredentialFromEnv, type GitHttpCredential } from "./git-auth.js";
@@ -91,9 +92,13 @@ export class GitSourceFetcher implements ISourceFetcher {
     // so a normally cloned repo carries no executable hooks; core.hooksPath is no longer configured here
     // (hardened git rejects that config: it needs allowUnsafeHooksPath).
     await simpleGit({ config: gitAuthConfig(sourceUrl, this.credential) }).clone(sourceUrl, localPath, {
+      "--no-checkout": null,
       "--depth": 1,
       "--branch": branch,
     });
+    const git = simpleGit(localPath);
+    await this.prepareCheckout(localPath, git);
+    await git.reset(ResetMode.HARD, ["HEAD"]);
     const version = await this.headCommit(localPath);
     return { localPath, version, sourceType: "git" };
   }
@@ -101,6 +106,7 @@ export class GitSourceFetcher implements ISourceFetcher {
   async sync(sourceUrl: string, branch: string, localPath: string): Promise<FetchResult> {
     this.validate(sourceUrl);
     const git = simpleGit({ baseDir: localPath, config: gitAuthConfig(sourceUrl, this.credential) });
+    await this.prepareCheckout(localPath, git);
     await git.fetch("origin", branch, { "--depth": 1 });
     await git.reset(ResetMode.HARD, [`origin/${branch}`]);
     // Bug fix (plan A): clean excludes .codegraph/, otherwise the codegraph index DB would be deleted,
@@ -111,6 +117,13 @@ export class GitSourceFetcher implements ISourceFetcher {
   }
 
   // ── Internal helpers ──
+
+  private async prepareCheckout(root: string, git: ReturnType<typeof simpleGit>): Promise<void> {
+    await installIndexPolicy(root);
+    await git.addConfig("core.sparseCheckoutCone", "false");
+    await git.addConfig("core.sparseCheckout", "true");
+    await git.addConfig("core.symlinks", "false");
+  }
 
   private async headCommit(localPath: string): Promise<string | null> {
     try {

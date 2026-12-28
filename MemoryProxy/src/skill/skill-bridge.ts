@@ -533,7 +533,8 @@ export function createSkillBridgeHandler(
     const pinRepoInline = backing.pinRepo;
     const bindingRepoInline = backing.bindingRepo;
 
-    let ids = loadSessionIdsL1(sessionKey);
+    // In replicated mode a local session may have been revoked or rebound elsewhere.
+    let ids = process.env.WAMF_REQUIRE_SHARED_SESSIONS === "true" ? null : loadSessionIdsL1(sessionKey);
     if (!ids && bindingRepoInline && spaceId) {
       console.log(`${TAG} session=${sessionKey} L1 miss → L2 binding lookup (space=${spaceId})`);
       ids = await loadSessionIdsL2(bindingRepoInline, spaceId, sessionKey);

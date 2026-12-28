@@ -31,6 +31,7 @@ export const heIL = {
   'header.sync.title': 'סנכרון בזמן אמת מחובר',
   'header.settings': 'הגדרות',
   'header.profile': 'הפרופיל שלי',
+  'header.diagnostics': 'אבחון אינטגרציות',
   'header.aiConnection': 'חיבור ה-AI שלי',
   'header.logout': 'התנתקות',
   'header.profile.caption': 'הפרופיל שלי',

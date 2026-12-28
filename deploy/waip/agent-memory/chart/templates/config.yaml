@@ -1,3 +1,14 @@
+{{- if not (regexMatch "^[a-zA-Z0-9_-]+$" .Values.serviceId) }}{{ fail "Invalid serviceId" }}{{ end }}
+{{- if lt (int .Values.proxyReplicas) 1 }}{{ fail "proxyReplicas must be positive" }}{{ end }}
+{{- if and (gt (int .Values.proxyReplicas) 1) (or (not .Values.sessionRedisSecret) (not .Values.publicUrls.proxy)) }}
+{{- fail "Multiple replicas require sessionRedisSecret and publicUrls.proxy" }}
+{{- end }}
+{{- if .Values.externalClients }}
+{{- $gateway := required "publicUrls.proxy is required for external clients" .Values.publicUrls.proxy }}
+{{- if or (not (regexMatch "^https://[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+(:[0-9]+)?/?$" $gateway)) (regexMatch "(?i)([.]svc([.]cluster[.]local)?|[.]localhost|[.]local|[.][0-9]+)(:[0-9]+)?/?$" $gateway) }}
+{{- fail "publicUrls.proxy must be an external HTTPS DNS origin" }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -69,8 +80,19 @@ data:
 {{- if and $existing $existing.data (hasKey $existing.data "proxy-admin-key") }}
 {{- $proxyAdminKey = index $existing.data "proxy-admin-key" | b64dec }}
 {{- end }}
-{{- /* Knowledge service key, same pattern: without it every Knowledge /v3 write route
-       (LLM binding, wiki/code-graph create and delete) is open to any pod. */}}
+{{- /* Preserve independently generated Panel and proxy credentials on upgrade. */}}
+{{- $diagnosticsKey := randAlphaNum 40 }}
+{{- $bridgeKey := randAlphaNum 40 }}
+{{- if and $existing $existing.data (hasKey $existing.data "diagnostics-key") }}
+{{- $diagnosticsKey = index $existing.data "diagnostics-key" | b64dec }}
+{{- end }}
+{{- if and $existing $existing.data (hasKey $existing.data "bridge-signing-key") }}
+{{- $bridgeKey = index $existing.data "bridge-signing-key" | b64dec }}
+{{- end }}
+{{- $toolsKey := randAlphaNum 40 }}
+{{- if and $existing $existing.data (hasKey $existing.data "knowledge-tools-key") }}
+{{- $toolsKey = index $existing.data "knowledge-tools-key" | b64dec }}
+{{- end }}
 {{- $knowledgeKey := randAlphaNum 40 }}
 {{- if and $existing $existing.data (hasKey $existing.data "knowledge-service-key") }}
 {{- $knowledgeKey = index $existing.data "knowledge-service-key" | b64dec }}
@@ -84,7 +106,10 @@ type: Opaque
 stringData:
   llm-api-key: {{ .Values.llm.apiKey | quote }}
   git-auth-token: {{ .Values.gitAuth.token | default "" | quote }}
+  diagnostics-key: {{ $diagnosticsKey | quote }}
+  bridge-signing-key: {{ $bridgeKey | quote }}
   proxy-admin-key: {{ $proxyAdminKey | quote }}
+  knowledge-tools-key: {{ $toolsKey | quote }}
   knowledge-service-key: {{ $knowledgeKey | quote }}
   # Hub: mounting this file makes start-combined.sh skip writing it into the
   # (read-only, root-owned) image. The panel requires a non-empty api_key; core's
@@ -92,8 +117,8 @@ stringData:
   metadata-instances.json: |
     {
       "instances": [{
-        "id": "default",
-        "name": "default",
+        "id": {{ .Values.serviceId | toJson }},
+        "name": {{ .Values.serviceId | toJson }},
         "gateway_endpoint": "{{ include "am.coreUrl" . }}",
         {{- with .Values.publicUrls.proxy }}
         "proxy_endpoint": "{{ . }}",
@@ -123,7 +148,7 @@ stringData:
       enabled: true
       endpoint: "{{ include "am.coreUrl" . }}"
       apiKey: ""
-      serviceId: default
+      serviceId: {{ .Values.serviceId | quote }}
       memory:
         enabled: true
         inject: true
@@ -136,15 +161,16 @@ stringData:
       # off the value is not checked, so a placeholder is enough.
       serviceToken: "local"
     # Required for <knowledge_tools> / Wiki injection. injectors lists "knowledge"
-    # but the injector only registers when knowledge.enabled + serviceToken are set.
+    # but the injector only registers when knowledge.enabled + serviceToken + toolsToken are set.
     knowledge:
       enabled: true
       endpoint: "{{ include "am.coreUrl" . }}"
       # Hub knowledge API (in-cluster). knowledge-bridge on the proxy forwards
       # tools/list|call here; Open Terminal cannot reach this URL directly.
+      toolsToken: {{ $toolsKey | quote }}
       toolsEndpoint: "{{ include "am.hubKnowledgeUrl" . }}"
       serviceToken: "local"
-      serviceId: "default"
+      serviceId: {{ .Values.serviceId | quote }}
     auth:
       enabled: true
       url: "{{ include "am.coreUrl" . }}"
@@ -174,4 +200,4 @@ stringData:
         - knowledge
         - wamf-memory
     redis:
-      enabled: false
+      enabled: {{ not (empty .Values.sessionRedisSecret) }}

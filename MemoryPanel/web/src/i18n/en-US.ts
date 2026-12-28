@@ -32,6 +32,7 @@ export const enUS = {
   'header.sync.title': 'Real-time sync is connected',
   'header.settings': 'Settings',
   'header.profile': 'My Profile',
+  'header.diagnostics': 'Integration diagnostics',
   'header.aiConnection': 'My AI connection',
   'header.logout': 'Log Out',
   'header.profile.caption': 'My Profile',

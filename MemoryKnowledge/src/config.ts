@@ -61,11 +61,11 @@ export interface ServiceConfig {
   port: number;
   /**
    * Service-to-service auth.
-   * Empty serviceKey = authentication disabled (backward compatible with local/dev deployments);
-   * non-empty = every endpoint under /v3 except the read-only whitelist requires `Authorization: Bearer <serviceKey>`.
+   * All API requests require the service key. Health remains available without a key.
    */
   auth: {
     serviceKey: string;
+    toolsKey?: string;
   };
   /** Data root directory for knowledge assets (git clones, wiki dirs, SQLite). */
   dataDir: string;
@@ -163,6 +163,7 @@ export function loadConfig(): ServiceConfig {
     port: envInt("PORT", 8421),
     auth: {
       serviceKey: env("KNOWLEDGE_SERVICE_KEY", ""),
+      toolsKey: env("KNOWLEDGE_TOOLS_KEY", ""),
     },
     dataDir: expandHome(env("KNOWLEDGE_DATA_DIR", "./data")),
     dbPath: expandHome(env("KNOWLEDGE_DB_PATH", "./data/knowledge.db")),

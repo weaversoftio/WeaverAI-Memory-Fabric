@@ -17,6 +17,8 @@
  *   5. Pass through status + JSON body.
  */
 
+import { knowledgeIssue } from "../integration-config.js";
+import { CoreKnowledgeClient } from "./core-client.js";
 import type { Context } from "hono";
 import { getSessionStore } from "../session/store.js";
 import type { BindingRepo } from "../db/binding-repo.js";
@@ -98,9 +100,7 @@ function bindingToIdFields(
 }
 
 function loadSessionIdsL1(sessionId: string): SessionIdFields | null {
-  const candidates = sessionId.includes(":")
-    ? [sessionId]
-    : [sessionId, `codebuddy:${sessionId}`, `claude-code:${sessionId}`];
+  const candidates = [sessionId, `codebuddy:${sessionId}`, `claude-code:${sessionId}`, `codex:${sessionId}`];
   for (const k of candidates) {
     const state = getSessionStore().get(k);
     if (state) {
@@ -122,7 +122,7 @@ async function loadSessionIdsL2(
     if (!binding) return null;
     return bindingToIdFields(binding, spaceId, sessionId);
   } catch (err) {
-    console.warn(`${TAG} L2 getBinding error space=${spaceId} sid=${sessionId}: ${(err as Error).message}`);
+    console.warn(`${TAG} L2 binding unavailable`);
     return null;
   }
 }
@@ -146,6 +146,7 @@ function resolveToolsEndpoint(config: ProxyConfig): string {
 }
 
 export interface KnowledgeBridgeDeps {
+  observe?: (name: string, status: number) => void;
   fetcher?: typeof fetch;
   now?: () => number;
 }
@@ -196,7 +197,7 @@ export function createKnowledgeBridgeHandler(
     }
 
     const headerSession = deriveSessionId(c);
-    const spaceIdForAuth = c.req.header("x-wamf-service-id");
+    const spaceIdForAuth = c.req.header("x-wamf-service-id") ?? config.knowledge.serviceId;
     const auth = authenticateBridgeRequest(
       c.req.header(BRIDGE_SIG_HEADER),
       headerSession ?? undefined,
@@ -218,18 +219,16 @@ export function createKnowledgeBridgeHandler(
       return envelope(40102, `${TAG} missing or invalid ${BRIDGE_SIG_HEADER}${hint}`, 401);
     }
     const sessionKey = auth.sessionId;
-    const spaceId = c.req.header("x-wamf-service-id")
-      ?? config.knowledge?.serviceId
-      ?? config.coreSkill?.serviceId
-      ?? "";
+    const spaceId = spaceIdForAuth;
     const bindingRepo = getSessionStore().getBindingRepo() ?? null;
 
-    let ids = loadSessionIdsL1(sessionKey);
+    // In replicated mode a local session may have been revoked or rebound elsewhere.
+    let ids = process.env.WAMF_REQUIRE_SHARED_SESSIONS === "true" ? null : loadSessionIdsL1(sessionKey);
     if (!ids && bindingRepo && spaceId) {
-      console.log(`${TAG} session=${sessionKey} L1 miss → L2 binding lookup (space=${spaceId})`);
       ids = await loadSessionIdsL2(bindingRepo, spaceId, sessionKey);
     }
-    if (!ids) {
+    deps.observe?.("Session initialization", ids?.session_id === sessionKey ? 200 : 401);
+    if (!ids || ids.session_id !== sessionKey) {
       emitBridgeRejectTelemetry({
         sessionKey, bridgeSource: "knowledge-bridge",
         rejectReason: "session_not_initialized", httpStatus: 401,
@@ -274,7 +273,7 @@ export function createKnowledgeBridgeHandler(
         spaceId: ids.space_id, userId: ids.user_id, teamId: ids.team_id,
         agentId: ids.agent_id, agentSource: agentSourceFromSessionKey(ids.composite_key ?? sessionKey),
       });
-      return envelope(40001, `${TAG} invalid JSON body: ${(err as Error).message}`, 400);
+      return envelope(40001, `${TAG} invalid JSON body`, 400);
     }
 
     const knowledgeId = inboundBody.knowledge_id;
@@ -289,8 +288,17 @@ export function createKnowledgeBridgeHandler(
       return envelope(40002, `${TAG} knowledge_id is required`, 400);
     }
 
-    const upstreamServiceId =
-      ids.space_id || config.knowledge?.serviceId || config.coreSkill.serviceId;
+    const upstreamServiceId = ids.space_id || config.knowledge.serviceId;
+    if (knowledgeIssue(config) ||
+        !ids.user_key || !spaceId || upstreamServiceId !== spaceId) {
+      return envelope(40301, "Knowledge access denied", 403);
+    }
+    const core = new CoreKnowledgeClient(config.knowledge, fetcher);
+    const allowed = await core.listAgentKnowledgeIds(
+      ids.agent_id, ids.user_key, { serviceId: upstreamServiceId, teamId: ids.team_id },
+    ).catch((): string[] => []);
+    deps.observe?.("Agent allocation", allowed.includes(knowledgeId) ? 200 : 403);
+    if (!allowed.includes(knowledgeId)) return envelope(40301, "Knowledge access denied", 403);
     const upstreamUrl = `${toolsEndpoint}/v3/${sub}`;
     const outboundBody = JSON.stringify(inboundBody);
     const headers: Record<string, string> = {
@@ -301,7 +309,7 @@ export function createKnowledgeBridgeHandler(
       "x-wamf-agent-id": ids.agent_id,
       "x-conversation-id": ids.session_id,
     };
-    const token = config.knowledge.serviceToken;
+    const token = config.knowledge.toolsToken;
     if (token) headers.Authorization = `Bearer ${token}`;
 
     const callStart = (deps.now ?? Date.now)();
@@ -310,16 +318,18 @@ export function createKnowledgeBridgeHandler(
     let contentType = "application/json";
     try {
       const resp = await fetcher(upstreamUrl, {
+        redirect: "error",
         method: "POST",
         headers,
         body: outboundBody,
         signal: AbortSignal.timeout(Math.max(30_000, config.knowledge.timeoutMs * 4)),
       });
       status = resp.status;
+      deps.observe?.(knowledgeId.startsWith("cg-") ? "Code Graph" : "Wiki", status);
       text = await resp.text().catch(() => "");
       contentType = resp.headers.get("content-type") ?? "application/json";
     } catch (err) {
-      console.warn(`${TAG} upstream fetch failed sub=${sub} err=${(err as Error).message}`);
+      console.warn(`${TAG} upstream fetch failed sub=${sub}`);
       emitBridgeToolCallTelemetry({
         sessionKey: ids.composite_key ?? sessionKey,
         spaceId: ids.space_id,
@@ -329,11 +339,11 @@ export function createKnowledgeBridgeHandler(
         agentSource: agentSourceFromSessionKey(ids.composite_key ?? sessionKey),
         bridgeSource: "knowledge-bridge",
         executedEndpoint: sub,
-        requestBody: outboundBody.slice(0, 512),
+        requestBody: "{}",
         upstreamStatus: 0,
         elapsedMs: (deps.now ?? Date.now)() - callStart,
       });
-      return envelope(50301, `${TAG} upstream unavailable: ${(err as Error).message}`, 502);
+      return envelope(50301, `${TAG} upstream unavailable`, 502);
     }
 
     emitBridgeToolCallTelemetry({
@@ -345,13 +355,13 @@ export function createKnowledgeBridgeHandler(
       agentSource: agentSourceFromSessionKey(ids.composite_key ?? sessionKey),
       bridgeSource: "knowledge-bridge",
       executedEndpoint: sub,
-      requestBody: outboundBody.slice(0, 512),
+      requestBody: "{}",
       upstreamStatus: status,
       elapsedMs: (deps.now ?? Date.now)() - callStart,
     });
 
     const elapsed = (deps.now ?? Date.now)() - t0;
-    console.log(`${TAG} sub=${sub} status=${status} elapsed=${elapsed}ms knowledge_id=${knowledgeId}`);
+    console.log(`${TAG} sub=${sub} status=${status} elapsed=${elapsed}ms`);
 
     return new Response(text, {
       status,

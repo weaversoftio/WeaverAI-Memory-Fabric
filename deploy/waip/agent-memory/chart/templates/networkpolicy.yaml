@@ -48,6 +48,10 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/instance: {{ .Release.Name }}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [proxy, hub]
       ports:
         - port: 8424
           protocol: TCP

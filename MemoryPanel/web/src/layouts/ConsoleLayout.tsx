@@ -278,6 +278,7 @@ export function ConsoleLayout() {
 
       <div className="wf-main">
         <GlobalHeader
+          isAdmin={auth?.isAdmin === true}
           userRole={userRole}
           currentUser={auth?.user ?? ''}
           currentUserId={auth?.user_id}

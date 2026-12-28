@@ -6,7 +6,7 @@ metadata:
   labels: {{- include "am.labels" . | nindent 4 }}
     app.kubernetes.io/component: proxy
 spec:
-  replicas: 1
+  replicas: {{ .Values.proxyReplicas }}
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
@@ -29,13 +29,32 @@ spec:
             - name: http
               containerPort: 8096
           env:
+            - name: WAMF_DIAGNOSTICS_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-secrets, key: diagnostics-key }
+            - name: WAMF_PROXY_VERSION
+              value: {{ .Chart.AppVersion | quote }}
+            - name: WAMF_PROXY_REVISION
+              value: {{ dig "proxy" "revision" "unknown" .Values.release.components | quote }}
+            - name: WAMF_BRIDGE_SIGNING_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-secrets, key: bridge-signing-key }
+            - name: WAMF_REQUIRE_SHARED_SESSIONS
+              value: {{ not (empty .Values.sessionRedisSecret) | quote }}
+            {{- if .Values.sessionRedisSecret }}
+            - name: WAMF_REDIS_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.sessionRedisSecret | quote }}, key: url }
+            {{- end }}
+            - name: WAMF_EXTERNAL_CLIENTS
+              value: {{ .Values.externalClients | quote }}
             - name: HOME
               value: /tmp
           readinessProbe:
-            httpGet: { path: /health, port: http }
+            httpGet: { path: /health/ready, port: http }
             periodSeconds: 10
           livenessProbe:
-            httpGet: { path: /health, port: http }
+            httpGet: { path: /health/live, port: http }
             initialDelaySeconds: 30
             periodSeconds: 20
           resources: {{- toYaml .Values.resources.proxy | nindent 12 }}

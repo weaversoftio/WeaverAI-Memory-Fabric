@@ -11,6 +11,10 @@ llm:
   model: $LLM_MODEL
   apiKey: "$LLM_API_KEY"
 
+serviceId: "$SERVICE_ID"
+proxyReplicas: $PROXY_REPLICAS
+sessionRedisSecret: "$SESSION_REDIS_SECRET"
+
 publicUrls:
   proxy: https://$PROXY_HOSTNAME
 
