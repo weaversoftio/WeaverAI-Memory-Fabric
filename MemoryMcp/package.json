@@ -1,6 +1,6 @@
 {
   "name": "@weaversoft/memory-mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server that lets coding agents (Claude Code, Cursor, Codex) read and write WeaverAI Memory Fabric through the control panel",
   "type": "module",
   "private": true,

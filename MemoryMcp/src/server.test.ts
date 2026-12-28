@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import type http from "node:http";
+import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -65,15 +65,45 @@ function fakeHub(agents: Array<{ team_id: string; agent_id: string; name: string
 let server: http.Server;
 let baseUrl: string;
 
+// Windows loopback middleware can strip chunk framing. Both modes use Node's
+// HTTP parser. Set MCP_TEST_PIPE=0 to explicitly exercise TCP on Windows.
+const pipe = process.env.MCP_TEST_PIPE !== "0" && process.platform === "win32"
+  ? String.raw`\\.\pipe\memory-test-${process.pid}` : undefined;
+
+const pipeFetch: typeof fetch = async (input, init) => {
+  const request = new Request(input, init);
+  const body = Buffer.from(await request.arrayBuffer());
+  return new Promise<Response>((resolve, reject) => {
+    const req = http.request({
+      socketPath: pipe, path: new URL(request.url).pathname, method: request.method,
+      headers: Object.fromEntries(request.headers), agent: false,
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () => resolve(new Response(chunks.length ? Buffer.concat(chunks) : null, {
+        status: res.statusCode, headers: res.headers as Record<string, string>,
+      })));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+};
+
 async function start(fetchImpl: typeof fetch) {
   server = createHttpServer({ port: 0, hubUrl: "http://hub.test", serviceId: "default", timeoutMs: 5000, identityCacheMs: 60000 }, fetchImpl);
+  if (pipe) {
+    await new Promise<void>((r) => server.listen(pipe, r));
+    baseUrl = "http://localhost";
+    return;
+  }
   await new Promise<void>((r) => server.listen(0, r));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
 async function connect(headers: Record<string, string>) {
   const client = new Client({ name: "test", version: "1.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { requestInit: { headers } }));
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { requestInit: { headers }, fetch: pipe ? pipeFetch : undefined }));
   return client;
 }
 
@@ -90,6 +120,21 @@ afterEach(async () => {
 });
 
 describe("memory MCP server", () => {
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])("accepts versioned tools/list (%s)", async (version) => {
+    await start(fakeHub([]).fetchImpl);
+    const response = await (pipe ? pipeFetch : fetch)(baseUrl + "/mcp", {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": version,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).result.tools).toContainEqual(expect.objectContaining({ name: "memory_whoami" }));
+  });
+
   it("lists tools without a memory key, but refuses tool calls", async () => {
     const hub = fakeHub([{ team_id: "team-a", agent_id: "agt-1", name: "builder" }]);
     await start(hub.fetchImpl);

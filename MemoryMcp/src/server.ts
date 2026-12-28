@@ -19,7 +19,7 @@ import { registerChatMemoryTools } from "./tools.js";
 import { handleHook, type HookClient } from "./hooks.js";
 
 export const SERVER_NAME = "agent-memory";
-export const SERVER_VERSION = "0.3.0";
+export const SERVER_VERSION = "0.4.0";
 
 const INSTRUCTIONS =
   "WeaverAI Memory Fabric: the team's shared long-term memory for this agent. Search it (memory_search) before answering questions about past decisions, conventions or project facts. When the user states a durable fact, decision or preference, save it with memory_add as one standalone sentence. Never save secrets or credentials.";

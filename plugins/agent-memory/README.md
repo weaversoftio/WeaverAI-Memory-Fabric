@@ -38,6 +38,13 @@ If you added the MCP by hand before (`claude mcp add … agent-memory …`), rem
 
 ## Cursor
 
+Install Node.js 22.15+ (22 LTS) or Node.js 24 LTS on the machine running Cursor.
+Download the current script below. **Existing users** should add `-Upgrade`
+to the PowerShell invocation or `--upgrade` to the Bash invocation. This refreshes
+all six hooks without changing your MCP URL, credentials or agent selection.
+It supports the direct `agent-memory` entry and the `memory-fabric` bridge.
+Run the upgrade once on each computer. A server update cannot edit Cursor's local files.
+
 **Windows** (PowerShell):
 
 ```powershell
@@ -61,7 +68,14 @@ The installer writes, at user level so it applies to every project, and keeps a 
 | File | What it adds |
 |---|---|
 | `~/.cursor/mcp.json` | the `agent-memory` MCP server |
-| `~/.cursor/hooks.json` | `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse` hooks that send the hook data with `curl` |
+| `~/.cursor/hooks.json` | `sessionStart`, `beforeSubmitPrompt`, `postToolUse`, `postToolUseFailure`, `afterAgentResponse`, `stop` |
+| `~/.cursor/memory-fabric-hook.cjs` | HTTPS client that reads credentials from the user MCP configuration and retries once if connection setup fails before upload |
+
+For projects where saving is enabled, tool inputs, outputs, failures and replies
+can contribute to skill extraction at the end of a turn. A completed turn can
+be buffered, create a skill, update an existing skill, or produce no skill.
+Use `#nomemory` to pause saving in a chat. Keep backups private since older
+hook configurations can contain tokens.
 
 Remove it again with `-Uninstall` (`--uninstall`).
 

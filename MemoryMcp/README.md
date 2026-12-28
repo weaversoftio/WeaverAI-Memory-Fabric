@@ -1,6 +1,10 @@
 # MemoryMcp (memory-mcp)
 
-An MCP server that gives coding agents (Claude Code, Cursor, Codex, opencode) direct read and write access to Agent Memory.
+## Documentation
+
+[Connect Cursor, Cline, Claude Code or Codex](../docs/README.md)
+
+An MCP server that gives coding agents (Claude Code, Cursor, Cline, Codex, opencode) direct read and write access to Agent Memory.
 
 With it, the agent keeps its own model and login (your Claude subscription, Cursor plan, or API key). Memory is reached through MCP tools instead of routing the LLM through Memory Proxy.
 
@@ -39,9 +43,13 @@ MCP tools only run when the model decides to call them. To save every turn and l
 | Endpoint | Events | Answer |
 |---|---|---|
 | `POST /hooks/claude-code` | `SessionStart` (adds profile + scene index, or recent facts), `UserPromptSubmit` (saves the prompt to L0), `Stop` (saves `last_assistant_message` to L0) | Claude Code hook JSON |
-| `POST /hooks/cursor` | `sessionStart` (`additional_context`), `beforeSubmitPrompt` (saves `prompt`), `afterAgentResponse` (saves `text`) | Cursor hook JSON; `beforeSubmitPrompt` always answers `{"continue": true}` |
+| `POST /hooks/cursor` | `sessionStart` (`additional_context`), `beforeSubmitPrompt` (saves `prompt`), `postToolUse` / `postToolUseFailure` (collect tool calls for skills), `afterAgentResponse` (saves `text`), `stop` (sends the round to skill extraction) | Cursor hook JSON; `beforeSubmitPrompt` always answers `{"continue": true}` |
 
-Turns are only saved in projects the user said yes to. A project is the client's `X-Memory-Project` header (its git remote; the plugin strips credentials) or else the hook input's `cwd` / Cursor `workspace_roots[0]`. In an undecided project the session-start context asks the agent to ask the user once and record the answer with `memory_project_saving`. A prompt containing `#nomemory` pauses saving for the rest of that chat (kept in memory here for a day; the Claude Code plugin also keeps a local flag), and bare acknowledgements ("ok", "thanks") are skipped. Saved turns go to the session `claude-code-<session_id>` / `cursor-<conversation_id>`, split into ≤8000-character messages, with obvious secrets masked. Hooks always answer 200 so a memory problem never blocks the user. The ready-made client setup is in [`plugins/agent-memory`](../plugins/agent-memory/README.md): a Claude Code plugin and a Cursor installer.
+Turns are only saved in projects the user said yes to. A project is the client's `X-Memory-Project` header (its git remote; the plugin strips credentials) or else the hook input's `cwd` / Cursor `workspace_roots[0]`. In an undecided project the session-start context asks the agent to ask the user once and record the answer with `memory_project_saving`. A prompt containing `#nomemory` pauses saving for the rest of that chat (kept in memory here for a day; the Claude Code plugin also keeps a local flag), and bare acknowledgements ("ok", "thanks") are skipped. Saved turns go to the session `claude-code-<session_id>` / `cursor-<conversation_id>`, split into ≤8000-character messages, with obvious secrets masked. Hooks always answer 200 so a memory problem never blocks the user.
+
+**Skills from Cursor.** Cursor can't be routed through Memory Proxy, so in saved Cursor chats the hooks build each round themselves: the prompt, every tool call with its result (each side cut to 2000 characters, secrets masked), and the replies. On `stop` the round goes to the panel's `skill/conversation/add`, the same endpoint the proxy uses. Core collects rounds per session and starts skill extraction once 10 tool calls or 40 KB have built up. Open rounds are held in this server's memory until `stop`, so run one replica (or pin a session to one). HTTP MCP tools are an exception: Cursor reports their result as redacted, so only their input reaches extraction.
+
+The ready-made client setup is in [`plugins/agent-memory`](../plugins/agent-memory/README.md): a Claude Code plugin and a Cursor installer.
 
 ### Which agent's memory?
 
@@ -132,3 +140,14 @@ npm install
 npm test          # MCP client ↔ server tests against a fake panel API
 npm run typecheck
 ```
+
+## Testing HTTP compatibility
+
+Run `npm test` in MemoryMcp for the normal TCP suite. On Windows, if HTTP responses are being rewritten on loopback, compare the same tests over a local named pipe in PowerShell.
+
+```powershell
+$env:MCP_TEST_PIPE = '1'
+try { npm test } finally { Remove-Item Env:MCP_TEST_PIPE }
+```
+
+The pipe mode exercises the MCP SDK, server, HTTP parser and version headers with synthetic identities. Hook tests still use TCP. A passing pipe run does not verify the desktop client, platform or network path.

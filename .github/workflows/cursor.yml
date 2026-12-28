@@ -1,0 +1,22 @@
+name: Cursor installers
+on:
+  push:
+    branches: [main]
+    paths: ['plugins/agent-memory/cursor/**', '.github/workflows/cursor.yml']
+  pull_request:
+    paths: ['plugins/agent-memory/cursor/**', '.github/workflows/cursor.yml']
+permissions:
+  contents: read
+jobs:
+  installer:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test plugins/agent-memory/cursor/installer.test.cjs

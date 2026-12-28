@@ -3,7 +3,8 @@
  * the agent's memory at session start, without relying on the model to call a tool.
  *
  *   POST /hooks/claude-code   body = Claude Code hook input (SessionStart, UserPromptSubmit, Stop)
- *   POST /hooks/cursor        body = Cursor hook input (sessionStart, beforeSubmitPrompt, afterAgentResponse)
+ *   POST /hooks/cursor        body = Cursor hook input (sessionStart, beforeSubmitPrompt, postToolUse,
+ *                             postToolUseFailure, afterAgentResponse, stop)
  *
  * The client forwards its hook input unchanged (e.g. `curl --data-binary @-`) with the same
  * headers the MCP uses, plus X-Memory-Project (the repo's git remote), and gets back the JSON
@@ -12,7 +13,8 @@
  *
  * What gets saved: only turns in projects the person said yes to (asked once per project;
  * see project.ts), never a chat after "#nomemory", and never a bare "ok"/"thanks".
- * Loading memory at session start happens everywhere.
+ * Loading memory at session start happens everywhere. In those same saved Cursor chats, each
+ * round (prompt, tool calls, replies) also goes to skill extraction (see skill-feed.ts).
  */
 import { HubClient } from "./hub.js";
 import { loadIdentity, resolveTarget, type Target, type TargetHint } from "./identity.js";
@@ -29,6 +31,7 @@ import {
   type ProjectRef,
   type SavingState,
 } from "./project.js";
+import { addReply, addToolUse, dropRound, sendRound, startRound, takeRound, type SkillMessage } from "./skill-feed.js";
 
 export type HookClient = "claude-code" | "cursor";
 
@@ -50,6 +53,7 @@ const PROFILE_MAX_CHARS = 3000;
 const SCENES_MAX = 30;
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
+  [/\bwpat_[A-Za-z0-9_-]{8,}/g, "[REDACTED]"],
   [/sk-mem-[A-Za-z0-9_-]{8,}/g, "[REDACTED]"],
   [/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/g, "[REDACTED]"],
   [/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED]"],
@@ -228,6 +232,25 @@ interface CursorHookInput {
   session_id?: string;
   prompt?: string;
   text?: string;
+  tool_name?: string;
+  tool_input?: unknown;
+  tool_output?: string;
+  tool_use_id?: string;
+  error_message?: string;
+  failure_type?: string;
+}
+
+async function sendSkillRound(ctx: HookContext, session: string, messages: SkillMessage[]): Promise<void> {
+  if (!messages.length) return;
+  try {
+    const result = await sendRound(ctx.hub, await target(ctx), session, messages);
+    if (result) ctx.log?.(`[hooks] cursor skill ${JSON.stringify({
+      status: result.status, task: result.archived?.task_id, messages: messages.length,
+    })}`);
+  } catch (err) {
+    // A failed flush of the previous round must not skip saving the next prompt.
+    ctx.log?.(`[hooks] cursor skill submission failed: ${err instanceof Error ? err.name : "unknown"}`);
+  }
 }
 
 const PAUSED_NOTE = `WeaverAI Memory Fabric: this chat is no longer saved (the user wrote ${NO_MEMORY_TAG}). Don't save anything from it with the memory tools either.`;
@@ -269,15 +292,36 @@ export async function handleHook(client: HookClient, input: unknown, ctx: HookCo
     switch (h.hook_event_name) {
       case "sessionStart":
         return { additional_context: await buildSessionContext(ctx, project) };
-      case "beforeSubmitPrompt":
+      case "beforeSubmitPrompt": {
         if (wantsNoMemory(h.prompt)) {
           pauseSession(session);
+          dropRound(ctx.hub, session);
           return { continue: true };
+        }
+        if (!isPaused(session) && (await savingState(ctx, project)) === "on") {
+          // A round still open here never got its stop hook; send what it has.
+          await sendSkillRound(ctx, session, startRound(ctx.hub, session, h.prompt));
         }
         await saveTurn(ctx, session, project, "user", h.prompt);
         return { continue: true };
+      }
+      case "postToolUse":
+        addToolUse(ctx.hub, session, { name: h.tool_name, input: h.tool_input, output: h.tool_output, id: h.tool_use_id });
+        return {};
+      case "postToolUseFailure":
+        addToolUse(ctx.hub, session, {
+          name: h.tool_name,
+          input: h.tool_input,
+          output: `Failed (${h.failure_type ?? "error"}): ${h.error_message ?? ""}`,
+          id: h.tool_use_id,
+        });
+        return {};
       case "afterAgentResponse":
+        addReply(ctx.hub, session, h.text);
         await saveTurn(ctx, session, project, "assistant", h.text);
+        return {};
+      case "stop":
+        await sendSkillRound(ctx, session, takeRound(ctx.hub, session));
         return {};
       default:
         return {};

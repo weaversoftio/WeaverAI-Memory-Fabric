@@ -5,6 +5,7 @@ import { createHttpServer } from "./server.js";
 import { clearIdentityCache } from "./identity.js";
 import { chunk, redactSecrets } from "./hooks.js";
 import { clearProjectCache, isTrivial, projectFromPath, projectFromRemote } from "./project.js";
+import { clearRounds } from "./skill-feed.js";
 
 const KEY = "sk-mem-test-key";
 const REPO = "git@bitbucket.org:weaversoft/agent-memory.git";
@@ -13,8 +14,9 @@ const CWD = "C:\\Users\\dana\\work\\Agent-Memory";
 const CWD_KEY = "path:c:/users/dana/work/agent-memory";
 
 /** Fake Memory Fabric panel. `projects` seeds the agent's per-project saving answers (agent metadata). */
-function fakeHub(opts: { failImport?: boolean; projects?: Record<string, boolean> } = {}) {
+function fakeHub(opts: { failImport?: boolean; failSkill?: boolean; projects?: Record<string, boolean> } = {}) {
   const imports: Array<Record<string, unknown>> = [];
+  const skillRounds: Array<Record<string, unknown>> = [];
   const projects = Object.fromEntries(Object.entries(opts.projects ?? {}).map(([k, save]) => [k, { save, name: k.split("/").pop() }]));
   let metadata = JSON.stringify({ other: "kept", memory_saving: { projects } });
   const ok = (data: unknown) => new Response(JSON.stringify({ code: 0, message: "ok", data }), { status: 200 });
@@ -41,6 +43,10 @@ function fakeHub(opts: { failImport?: boolean; projects?: Record<string, boolean
         if (opts.failImport) return new Response(JSON.stringify({ code: 500, message: "boom", data: null }), { status: 500 });
         imports.push(body);
         return ok({ imported: true, accepted_count: (body.messages as unknown[]).length, session_id: body.session_id });
+      case "skill/conversation/add":
+        skillRounds.push(body);
+        if (opts.failSkill) return new Response("Unavailable", { status: 503 });
+        return ok({ status: "ok" });
       case "chat-memory/layer":
         return ok(
           body.layer === "L3"
@@ -51,7 +57,7 @@ function fakeHub(opts: { failImport?: boolean; projects?: Record<string, boolean
         return new Response(JSON.stringify({ code: 404, message: "NOT_FOUND", data: null }), { status: 404 });
     }
   };
-  return { imports, fetchImpl, metadata: () => JSON.parse(metadata) };
+  return { imports, skillRounds, fetchImpl, metadata: () => JSON.parse(metadata) };
 }
 
 let server: http.Server;
@@ -79,6 +85,7 @@ const reply = (session: string, text: string) => ({ hook_event_name: "Stop", ses
 beforeEach(() => {
   clearIdentityCache();
   clearProjectCache();
+  clearRounds();
 });
 afterEach(async () => {
   await new Promise<void>((r) => server.close(() => r()));
@@ -205,7 +212,81 @@ describe("Cursor hooks", () => {
     const r = await hook("cursor", { hook_event_name: "beforeSubmitPrompt", conversation_id: "c9", workspace_roots: roots, prompt: "#nomemory private" }, KEY, {});
     expect(r.body).toEqual({ continue: true });
     await hook("cursor", { hook_event_name: "afterAgentResponse", conversation_id: "c9", workspace_roots: roots, text: "ok" }, KEY, {});
+    await hook("cursor", { hook_event_name: "stop", conversation_id: "c9", workspace_roots: roots, status: "completed" }, KEY, {});
     expect(hub.imports).toEqual([]);
+    expect(hub.skillRounds).toEqual([]);
+  });
+
+  const cursor = (event: string, extra: Record<string, unknown> = {}) => ({
+    hook_event_name: event,
+    conversation_id: "c1",
+    workspace_roots: roots,
+    ...extra,
+  });
+
+  it("sends each round, with its tool calls, to skill extraction when the agent stops", async () => {
+    const hub = fakeHub({ projects: { [rootsKey]: true } });
+    await start(hub.fetchImpl);
+    await hook("cursor", cursor("beforeSubmitPrompt", { prompt: "Run the tests" }), KEY, {});
+    await hook("cursor", cursor("postToolUse", { tool_name: "Shell", tool_input: { command: "npm test" }, tool_output: '{"exitCode":0}', tool_use_id: "t1" }), KEY, {});
+    await hook("cursor", cursor("postToolUseFailure", { tool_name: "Shell", tool_input: { command: "npm run lint" }, error_message: "timed out", failure_type: "timeout", tool_use_id: "t2" }), KEY, {});
+    await hook("cursor", cursor("afterAgentResponse", { text: "Tests pass; lint timed out." }), KEY, {});
+    expect(hub.skillRounds).toEqual([]);
+    const { body } = await hook("cursor", cursor("stop", { status: "completed" }), KEY, {});
+    expect(body).toEqual({});
+    expect(hub.skillRounds).toEqual([
+      {
+        session_id: "cursor-c1",
+        user_id: "usr-1",
+        team_id: "team-a",
+        agent_id: "agt-1",
+        messages: [
+          { role: "user", content: "Run the tests" },
+          { role: "tool_call", content: '{"command":"npm test"}', tool_name: "Shell", tool_call_id: "t1" },
+          { role: "tool_result", content: '{"exitCode":0}', tool_name: "Shell", tool_call_id: "t1" },
+          { role: "tool_call", content: '{"command":"npm run lint"}', tool_name: "Shell", tool_call_id: "t2" },
+          { role: "tool_result", content: "Failed (timeout): timed out", tool_name: "Shell", tool_call_id: "t2" },
+          { role: "assistant", content: "Tests pass; lint timed out." },
+        ],
+      },
+    ]);
+    // The round was sent once; another stop has nothing to send.
+    await hook("cursor", cursor("stop", { status: "completed" }), KEY, {});
+    expect(hub.skillRounds).toHaveLength(1);
+  });
+
+  it("saves the next prompt if a missing stop forces a failed skill submission", async () => {
+    const hub = fakeHub({ projects: { [rootsKey]: true }, failSkill: true });
+    await start(hub.fetchImpl);
+    await hook("cursor", cursor("beforeSubmitPrompt", { prompt: "Run the tests" }), KEY, {});
+    await hook("cursor", cursor("afterAgentResponse", { text: "Tests passed" }), KEY, {});
+    await hook("cursor", cursor("beforeSubmitPrompt", { prompt: "Check the build" }), KEY, {});
+    expect(hub.skillRounds).toHaveLength(1);
+    expect(hub.imports).toHaveLength(3);
+  });
+
+  it("feeds no skills in a project that isn't saved", async () => {
+    const hub = fakeHub();
+    await start(hub.fetchImpl);
+    await hook("cursor", cursor("beforeSubmitPrompt", { prompt: "Run the tests" }), KEY, {});
+    await hook("cursor", cursor("postToolUse", { tool_name: "Shell", tool_input: { command: "npm test" }, tool_output: "{}", tool_use_id: "t1" }), KEY, {});
+    await hook("cursor", cursor("afterAgentResponse", { text: "Done." }), KEY, {});
+    await hook("cursor", cursor("stop", { status: "completed" }), KEY, {});
+    expect(hub.skillRounds).toEqual([]);
+  });
+
+  it("sends a round that never got its stop hook when the next prompt arrives, and masks secrets", async () => {
+    const hub = fakeHub({ projects: { [rootsKey]: true } });
+    await start(hub.fetchImpl);
+    await hook("cursor", cursor("beforeSubmitPrompt", { prompt: "Deploy staging" }), KEY, {});
+    await hook("cursor", cursor("postToolUse", { tool_name: "Shell", tool_input: { command: "export API_KEY=abcdef123456" }, tool_output: "wpat_example123456", tool_use_id: "t1" }), KEY, {});
+    await hook("cursor", cursor("beforeSubmitPrompt", { prompt: "Now production" }), KEY, {});
+    expect(hub.skillRounds).toHaveLength(1);
+    const messages = hub.skillRounds[0].messages as Array<{ content: string }>;
+    expect(messages[0].content).toBe("Deploy staging");
+    expect(messages[1].content).toContain("[REDACTED]");
+    expect(messages[1].content).not.toContain("abcdef123456");
+    expect(messages[2].content).toBe("[REDACTED]");
   });
 });
 
