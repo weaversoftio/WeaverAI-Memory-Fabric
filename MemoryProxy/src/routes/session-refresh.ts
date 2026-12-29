@@ -72,7 +72,7 @@ async function refreshAgentTaskDetail(
 
   const agentId = sessionInfo.agent_id;
   const taskId = sessionInfo.task_id;
-  const shouldFetchTask = !!taskId && taskId !== (config as any).defaultTaskId;
+  const shouldFetchTask = !!taskId && taskId !== config.sessionInit?.defaultTaskId;
 
   const [agentRes, taskRes] = await Promise.allSettled([
     agentId
@@ -95,7 +95,7 @@ async function refreshAgentTaskDetail(
   let agentRefreshed = false;
   let taskRefreshed = false;
   let nextAgent: AgentDetail | null | undefined = state.agentDetail;
-  let nextTask: TaskDetail | null | undefined = state.taskDetail;
+  let nextTask: TaskDetail | null | undefined = state.taskDetail?.id === taskId ? state.taskDetail : null;
 
   if (agentRes.status === "fulfilled" && agentRes.value) {
     nextAgent = agentRes.value;
@@ -117,7 +117,7 @@ async function refreshAgentTaskDetail(
     );
   }
 
-  if (agentRefreshed || taskRefreshed) {
+  if ((agentRefreshed || taskRefreshed || nextTask !== state.taskDetail) && getSessionStore().get(compositeKey) === state) {
     const nextState: SessionInitState = {
       ...state,
       agentDetail: nextAgent ?? null,
@@ -184,8 +184,13 @@ export async function refreshSessionCache(input: RefreshInput): Promise<RefreshR
   );
 
   // Step 2: build PrewarmInput from the agent/task detail in the latest state.
-  const latestState = store.get(compositeKey) ?? state;
-  const sessionInfo = latestState.sessionInfo!;
+  const latestState = store.get(compositeKey);
+  if (!latestState || latestState.sessionInfo !== state.sessionInfo) {
+    return { success: false, refreshed: [], skipped: [], agentRefreshed: false, taskRefreshed: false,
+      tookMs: Date.now() - t0, error: "Binding changed during refresh" };
+  }
+  const sessionInfo = latestState.sessionInfo;
+  if (!sessionInfo) return { success: false, refreshed: [], skipped: [], agentRefreshed: false, taskRefreshed: false, tookMs: 0, error: "Binding changed during refresh" };
   const agentDetail = latestState.agentDetail ?? null;
   const taskDetail = latestState.taskDetail ?? null;
 

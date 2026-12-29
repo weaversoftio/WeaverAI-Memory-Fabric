@@ -3,6 +3,8 @@
  *
  * This file keeps only rendering and assembly; state/data logic is in useChatMemory, constants and utilities in memory-utils.
  */
+import { useState, useEffect } from 'react';
+import { tasksApi, type BackendTask } from '@/lib/api/tasks';
 import { useTranslation } from 'react-i18next';
 import { Button, Segment, Select } from '@/components/ui';
 import { feedback } from '@/lib/feedback';
@@ -31,6 +33,18 @@ export default function ChatMemoryPanel(
 ) {
   const { t } = useTranslation();
   const store = useChatMemory(props);
+  const [tasks, setTasks] = useState<BackendTask[]>([]);
+  const { memoryScope, applyScope } = store;
+  const team = store.activeTeamId;
+  useEffect(() => {
+    let valid = true;
+    setTasks([]);
+    if (team && store.selectedId) {
+      tasksApi.list(team).then(rows => { if (valid) setTasks(rows); })
+        .catch(() => { if (valid) feedback.notify.error(t('memory.scope.failed')); });
+    }
+    return () => { valid = false; };
+  }, [team, store.selectedId, t]);
 
   const {
     // context
@@ -251,6 +265,32 @@ export default function ChatMemoryPanel(
               <div className="_memory-detail-empty-card">{t('memory.detail.empty')}</div>
             ) : (
               <BlockDetail
+                key={JSON.stringify([selected.id, memoryScope])}
+                scopeControls={
+                  <div className="_memory-scope">
+                    <label>{t('memory.scope.task')}
+                      <select value={memoryScope.task_id ?? ''} onChange={e =>
+                        applyScope({ ...memoryScope, task_id: e.target.value || undefined })}>
+                        <option value="">{t('memory.scope.allTasks')}</option>
+                        {tasks.map(task => <option key={task.task_id} value={task.task_id}>
+                          {task.title} ({task.task_id.slice(-8)})
+                        </option>)}
+                      </select>
+                    </label>
+                    <form onSubmit={e => {
+                      e.preventDefault();
+                      const id = String(new FormData(e.currentTarget).get('session') ?? '').trim();
+                      applyScope({ ...memoryScope, filter_session_id: id || undefined });
+                    }}>
+                      <input name="session" aria-label={t('memory.scope.session')} maxLength={512}
+                        defaultValue={memoryScope.filter_session_id} placeholder={t('memory.scope.session')} />
+                      <button type="submit">{t('memory.scope.apply')}</button>
+                    </form>
+                    {(memoryScope.task_id || memoryScope.filter_session_id) &&
+                      <button type="button" onClick={() => applyScope({})}>{t('memory.scope.clear')}</button>}
+                    <small>{t('memory.scope.shared')}</small>
+                  </div>
+                }
                 block={selected}
                 layer={layer}
                 onLayerChange={setLayer}

@@ -188,6 +188,9 @@ export class SessionStore {
         state = { ...state, resetEpoch: prev.resetEpoch };
       }
     }
+    if (state.sessionInfo && state.taskDetail && state.taskDetail.id !== state.sessionInfo.task_id) {
+      state = { ...state, taskDetail: null };
+    }
     this.states.set(keyId, state);
     const id = this.identities.get(keyId);
     if (!id) {
@@ -512,6 +515,12 @@ export class SessionStore {
         /* best-effort */
       }
       return undefined;
+    }
+
+    // Older proxies could persist task B's ID alongside task A's description.
+    // Omit inconsistent details until a sync can fetch the authoritative task.
+    if (row.sessionInfo && row.taskDetail && row.taskDetail.id !== row.sessionInfo.task_id) {
+      row.taskDetail = null;
     }
 
     // Promote back to L1 so subsequent turns don't hit the repo at all.

@@ -29,13 +29,13 @@ export function extractLatestUserMessage(messages: unknown[]): WamfMessage | nul
   return null;
 }
 
-export async function recordWamfTurn(client: WamfClient, identity: WamfIdentity | null, userMessage: WamfMessage | null, assistantContent: string | null | undefined): Promise<void> {
+export async function recordWamfTurn(client: WamfClient, identity: WamfIdentity | null, userMessage: WamfMessage | null, assistantContent: string | null | undefined, writeId?: string): Promise<void> {
   if (!identity || !userMessage) return;
   const messages: WamfMessage[] = [userMessage];
   if (assistantContent?.trim()) {
     messages.push({ role: "assistant", content: assistantContent });
   }
-  await client.addConversation(identity, messages);
+  await client.addConversation(identity, messages, writeId);
 }
 
 function extractContentText(content: unknown): string {

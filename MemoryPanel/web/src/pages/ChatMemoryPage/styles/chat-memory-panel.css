@@ -1182,3 +1182,13 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+._memory-scope { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 16px; font-size:13px; }
+._memory-scope label, ._memory-scope form { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+._memory-scope select, ._memory-scope input, ._memory-scope button {
+  border:1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius:6px; padding:6px 8px; color:inherit; background:inherit; max-width:210px;
+}
+._memory-scope option { color:CanvasText; background:Canvas; }
+._memory-scope button { cursor:pointer; }
+._memory-scope small { flex-basis:100%; opacity:.82; }

@@ -388,8 +388,8 @@ async function triggerWorkbuddyArchiveHooks(
   // so there is no need to check assetCapabilities.chat_memory again here; when wamfClient is null it is naturally skipped.
   if (ctx.wamfClient && ctx.wamfIdentity && isExtractionAllowed(ctx.config, "wamf-memory")) {
     trackWrite(
-      withL0Retry(() =>
-        recordWamfTurn(ctx.wamfClient!, ctx.wamfIdentity, ctx.wamfUserMessage, assistantText || null),
+      withL0Retry((writeId) =>
+        recordWamfTurn(ctx.wamfClient!, ctx.wamfIdentity, ctx.wamfUserMessage, assistantText || null, writeId),
       ).catch((err: unknown) => {
         console.warn("[workbuddy-wamf-l0] failed:", err instanceof Error ? err.message : String(err));
       }),

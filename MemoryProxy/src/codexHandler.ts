@@ -1045,8 +1045,8 @@ async function triggerCodexArchiveHooks(
   //   - no await in the stream scenario, letting the archive hook return early
   if (ctx.wamfClient && ctx.wamfIdentity && isExtractionAllowed(ctx.config, "wamf-memory")) {
     trackWrite(
-      withL0Retry(() =>
-        recordWamfTurn(ctx.wamfClient!, ctx.wamfIdentity, ctx.wamfUserMessage, assistantText || null),
+      withL0Retry((writeId) =>
+        recordWamfTurn(ctx.wamfClient!, ctx.wamfIdentity, ctx.wamfUserMessage, assistantText || null, writeId),
       ).catch((err: unknown) => {
         console.warn("[codex-wamf-l0] failed:", err instanceof Error ? err.message : String(err));
       }),

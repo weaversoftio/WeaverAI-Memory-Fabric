@@ -2,6 +2,7 @@
  * useChatMemory - all state and data logic for the Chat Memory page.
  * The component layer keeps only JSX rendering; state / data logic lives here.
  */
+import type { MemoryReadScope } from '@/lib/api/chat-memory';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAgents, useTeams } from '@/services';
@@ -183,6 +184,21 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
     ? (windowTotals[selected.id]?.[layer] ?? getLayerCount(selected, layer))
     : 0;
 
+  const [memoryScope, setMemoryScope] = useState<MemoryReadScope>({});
+  const scopeGeneration = useRef(0);
+  const applyScope = useCallback((scope: MemoryReadScope) => {
+    scopeGeneration.current++;
+    setMemoryScope(scope);
+    setLayerPages({});
+    setWindowTotals({});
+    setRangeTooLarge(false);
+    setBlocks(prev => prev.map(b => ({
+      ...b, l0Ended: false, layers: { ...b.layers, L0: [], L1: [] },
+      layerCounts: { ...b.layerCounts, L0: undefined, L1: undefined },
+    })));
+  }, []);
+  useEffect(() => { applyScope({}); }, [activeTeamId, agentFilter, scopeTab, applyScope]);
+
   // -- Layer counts: fetch all four layers in parallel once a block is selected --
   // Business confirmed: layer_counts returned by teamAssets / agentFixed / myAgents is unreliable,
   // accurate counts require calling the four layer endpoints L0/L1/L2/L3 for the selected block.
@@ -204,7 +220,7 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
       if (!forceRefresh && selected.layerCounts[l] !== undefined) return;
 
       chatMemoryApi
-        .layer(blockId, l, 1, 0)
+        .layer(blockId, l, 1, 0, undefined, undefined, undefined, undefined, l === 'L0' || l === 'L1' ? memoryScope : undefined)
         .then((res) => {
           if (seq !== layerCountSeqRef.current) return; // superseded by a later selection
           setBlocks((prev) =>
@@ -217,7 +233,8 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
           // A single-layer count failure doesn't block other layers; ignore silently
         });
     });
-  }, [selected?.id, refreshNonce]);
+    return () => { layerCountSeqRef.current++; };
+  }, [selected?.id, refreshNonce, memoryScope]);
 
   // When switching memory blocks, reset the time filter to the default "previous day ~ now" (business confirmed: reset on every open)
   useEffect(() => {
@@ -251,6 +268,7 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
         undefined,
         timeStart,
         timeEnd,
+        useTimeFilter ? memoryScope : undefined,
       )
       .then((res) => {
         if (cancelled) return;
@@ -303,7 +321,7 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
     return () => {
       cancelled = true;
     };
-  }, [selected?.id, layer, layerPage, pageSize, timeRange.start, timeRange.end, refreshNonce, t]);
+  }, [selected?.id, layer, layerPage, pageSize, timeRange.start, timeRange.end, refreshNonce, memoryScope, t]);
 
   const handleLayerPageChange = useCallback(
     (nextPage: number) => {
@@ -337,6 +355,7 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
       // When beforeTs has a value, pass offset 0 (the backend filters by time_end); on first load without beforeTs, use offset=0.
       // Pass through the timeStart lower bound: loading earlier messages must not go beyond the user's filter range, consistent with the first load.
       const timeStart = timeRange.start || undefined;
+      const generation = scopeGeneration.current;
       const res = await chatMemoryApi.layer(
         selected.id,
         'L0',
@@ -345,7 +364,10 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
         undefined,
         beforeTs,
         timeStart,
+        undefined,
+        memoryScope,
       );
+      if (generation !== scopeGeneration.current) return;
       const noMore = res.items.length === 0;
       setBlocks((prev) =>
         prev.map((b) => {
@@ -379,7 +401,7 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
     } finally {
       setL0MoreLoading(false);
     }
-  }, [selected, layer, l0MoreLoading, pageSize, timeRange.start, t]);
+  }, [selected, layer, l0MoreLoading, pageSize, timeRange.start, memoryScope, t]);
 
   const handleLayerItemLoad = useCallback(
     async (itemId: string) => {
@@ -464,10 +486,10 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
   const searchLayer = useCallback(
     async (targetLayer: 'L0' | 'L1', query: string): Promise<ChatMemorySearchHit[]> => {
       if (!selected?.id) return [];
-      const res = await chatMemoryApi.searchLayer(selected.id, targetLayer, query, 30);
+      const res = await chatMemoryApi.searchLayer(selected.id, targetLayer, query, 30, undefined, memoryScope);
       return res.items ?? [];
     },
-    [selected?.id],
+    [selected?.id, memoryScope],
   );
 
   // -- Filters and helpers --
@@ -604,6 +626,7 @@ export function useChatMemory(props: { activeTeamId?: string | null } = {}) {
   }, [selected?.id]);
 
   return {
+    memoryScope, applyScope,
     // context
     activeTeam,
     activeTeamId,

@@ -634,6 +634,8 @@ export interface IMemoryStore extends MemoryPromptStore, MemoryGenerationRefStor
   // ── L0 Write ─────────────────────────────────────────────
 
   upsertL0(record: L0Record, embedding?: Float32Array): MaybePromise<boolean>;
+  /** Retry-safe insert. False means an existing record, storage errors must throw. */
+  insertL0Once?(record: L0Record, embedding?: Float32Array): MaybePromise<boolean>;
   /** Update only the vector embedding for an existing L0 record (sqlite background path). */
   updateL0Embedding?(recordId: string, embedding: Float32Array): MaybePromise<boolean>;
   /**

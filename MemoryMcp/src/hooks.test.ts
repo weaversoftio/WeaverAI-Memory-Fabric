@@ -63,8 +63,8 @@ function fakeHub(opts: { failImport?: boolean; failSkill?: boolean; projects?: R
 let server: http.Server;
 let base: string;
 
-async function start(fetchImpl: typeof fetch) {
-  server = createHttpServer({ port: 0, hubUrl: "http://hub.test", serviceId: "default", timeoutMs: 5000, identityCacheMs: 60000 }, fetchImpl);
+async function start(fetchImpl: typeof fetch, claudeProxyCapture = false) {
+  server = createHttpServer({ claudeProxyCapture, port: 0, hubUrl: "http://hub.test", serviceId: "default", timeoutMs: 5000, identityCacheMs: 60000 }, fetchImpl);
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
@@ -92,6 +92,14 @@ afterEach(async () => {
 });
 
 describe("Claude Code hooks", () => {
+  it("leaves automatic context and recording to Proxy when explicitly configured", async () => {
+    const hub = fakeHub({ projects: { [REPO_KEY]: true } });
+    await start(hub.fetchImpl, true);
+    expect((await hook("claude-code", { hook_event_name: "SessionStart", session_id: "s1" })).body).toEqual({});
+    await hook("claude-code", prompt("s1", "When do we deploy?"));
+    await hook("claude-code", reply("s1", "On Thursdays."));
+    expect(hub.imports).toEqual([]);
+  });
   it("adds the profile and scene index at session start, and asks about an undecided project", async () => {
     await start(fakeHub().fetchImpl);
     const { body } = await hook("claude-code", { hook_event_name: "SessionStart", session_id: "s1", cwd: CWD, source: "startup" });

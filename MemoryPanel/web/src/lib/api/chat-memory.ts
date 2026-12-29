@@ -62,6 +62,8 @@ async function chatMemoryCall<T>(endpoint: string, body: Record<string, unknown>
   return envelope.data as T;
 }
 
+export type MemoryReadScope = { task_id?: string; filter_session_id?: string };
+
 export const chatMemoryApi = {
   /** Team Memory pool: all shared chat_memory of the current team */
   teamAssets: (teamId: string) =>
@@ -89,6 +91,7 @@ export const chatMemoryApi = {
     beforeTs?: string,
     timeStart?: string,
     timeEnd?: string,
+    scope?: MemoryReadScope,
   ) =>
     chatMemoryCall<{
       layer: string;
@@ -97,6 +100,7 @@ export const chatMemoryApi = {
       limit: number;
       offset: number;
     }>('layer', {
+      ...scope,
       block_id: blockId,
       layer: l,
       limit,
@@ -191,8 +195,10 @@ export const chatMemoryApi = {
     query: string,
     limit = 30,
     type?: string,
+    scope?: MemoryReadScope,
   ) =>
     chatMemoryCall<{ items: ChatMemorySearchHit[]; total: number }>('search', {
+      ...scope,
       block_id: blockId,
       layer,
       query,

@@ -62,6 +62,7 @@ export interface L0MessageRecord {
  * Each L0ConversationRecord represents one or more messages from the same recording event.
  */
 export interface L0ConversationRecord {
+  teamId?: string; taskId?: string; userId?: string; agentId?: string;
   sessionKey: string;
   sessionId: string;
   recordedAt: string; // ISO timestamp
@@ -397,6 +398,10 @@ export async function readConversationRecords(
             sessionKey: (parsed.sessionKey as string) || sessionKey,
             sessionId: (parsed.sessionId as string) || DEFAULT_ISOLATION_ID,
             recordedAt: (parsed.recordedAt as string) || new Date().toISOString(),
+            teamId: typeof parsed.teamId === "string" ? parsed.teamId : undefined,
+            taskId: typeof parsed.taskId === "string" ? parsed.taskId : undefined,
+            userId: typeof parsed.userId === "string" ? parsed.userId : undefined,
+            agentId: typeof parsed.agentId === "string" ? parsed.agentId : undefined,
             messageCount: 1,
             messages: [msg],
           });
@@ -463,9 +468,12 @@ export async function readConversationMessages(
 /**
  * A group of conversation messages sharing the same sessionId.
  */
+type ScopedConversationMessage = ConversationMessage &
+  Pick<L0ConversationRecord, "teamId" | "taskId" | "userId" | "agentId"> & { recordedAtMs: number };
+
 export interface SessionIdMessageGroup {
   sessionId: string;
-  messages: Array<ConversationMessage & { recordedAtMs: number }>;
+  messages: Array<ScopedConversationMessage>;
 }
 
 /**
@@ -494,14 +502,15 @@ export async function readConversationMessagesGroupedBySessionId(
   const records = await readConversationRecords(sessionKey, baseDir, logger);
 
   // Collect all messages with their sessionId, filtering by recorded_at cursor
-  const allMessages: Array<{ sessionId: string; msg: ConversationMessage & { recordedAtMs: number } }> = [];
+  const allMessages: Array<{ sessionId: string; msg: ScopedConversationMessage }> = [];
 
   for (const record of records) {
     const sid = record.sessionId || "";
     const recMs = Date.parse(record.recordedAt) || 0;
     if (afterRecordedAtMs && recMs <= afterRecordedAtMs) continue;
     for (const msg of record.messages) {
-      allMessages.push({ sessionId: sid, msg: { ...msg, recordedAtMs: recMs } });
+      const {teamId, taskId, userId, agentId} = record;
+      allMessages.push({ sessionId: sid, msg: { ...msg, teamId, taskId, userId, agentId, recordedAtMs: recMs } });
     }
   }
 
@@ -519,7 +528,7 @@ export async function readConversationMessagesGroupedBySessionId(
   }
 
   // Re-group by sessionId
-  const groupMap = new Map<string, Array<ConversationMessage & { recordedAtMs: number }>>();
+  const groupMap = new Map<string, Array<ScopedConversationMessage>>();
   for (const { sessionId, msg } of selected) {
     let group = groupMap.get(sessionId);
     if (!group) {

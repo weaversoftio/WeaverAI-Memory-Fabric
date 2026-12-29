@@ -413,6 +413,7 @@ export function BlockDetail({
   canEdit,
   onSaveLayerItem,
   onSearchLayer,
+  scopeControls,
   onRefresh,
 }: {
   block: MemoryBlock;
@@ -442,6 +443,7 @@ export function BlockDetail({
   /** Tiered semantic search (L0 = conversation messages, L1 = atomic memories); the search box is not shown if omitted */
   onSearchLayer?: (l: 'L0' | 'L1', query: string) => Promise<ChatMemorySearchHit[]>;
   /** Manually refresh the current tier data and the four tier counts; the refresh button is not shown if omitted */
+  scopeControls?: React.ReactNode;
   onRefresh?: () => void;
 }) {
   const { t } = useTranslation();
@@ -595,6 +597,7 @@ export function BlockDetail({
 
   return (
     <div className="_memory-detail">
+      {scopeControls}
       <div className="_memory-detail-header">
         <div className="_memory-detail-header-info">
           <div className="_memory-detail-title">

@@ -113,6 +113,7 @@ export function createHttpServer(config: McpConfig, fetchImpl?: typeof fetch): h
         fetchImpl,
       });
       const out = await handleHook(client, input, {
+        claudeProxyCapture: config.claudeProxyCapture,
         hub,
         identityCacheMs: config.identityCacheMs,
         defaultTarget: { agentId: header(req, "x-memory-agent-id"), teamId: header(req, "x-memory-team-id") },

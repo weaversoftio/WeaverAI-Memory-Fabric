@@ -1108,9 +1108,13 @@ export async function handleAnthropicMessages(
       //   Synchronous await guarantees L0 is persisted before returning, avoiding loss when the response returns first and the process exits before flushing.
       //   Note: when only a mem command runs, this is the only persistence in the whole pipeline, unlike the main conversation path (which has SIGTERM
       //   trackWrite as a fallback + withL0Retry); here we must wait explicitly.
+      // Task drafts and failed binds do not belong in the previous task's memory.
+      const createdId = memResult.data?.task_id;
+      const captureSession = memCmd.command !== "create-task" ? sessionInfo
+        : memResult.success && typeof createdId === "string" ? { ...sessionInfo, task_id: createdId } : null;
       const wamfClientForMem = createWamfClient(config, spaceId);
       const wamfIdentityForMem = deriveWamfIdentity({
-        sessionInfo: sessionInfo as Record<string, unknown> | null | undefined,
+        sessionInfo: captureSession as Record<string, unknown> | null | undefined,
         userId: userId || null,
         sessionKey,
         userKey: callerUserKey,
@@ -1131,14 +1135,14 @@ export async function handleAnthropicMessages(
       //        to align with the main conversation path.
       //   Bug: fire-and-forget without await made the response return first and the write get interrupted. Changed to a synchronous await
       //        so the buffer is persisted before the response is returned.
-      if (isExtractionAllowed(config, "skill")) {
+      if (captureSession && isExtractionAllowed(config, "skill")) {
         try {
           const assistantMsg = { role: "assistant", content: [{ type: "text", text: memResult.messageText }] };
           await triggerSkillExtractIfReady({
             config,
             sessionKey,
             agentSource,
-            sessionInfo: sessionInfo as Record<string, unknown>,
+            sessionInfo: captureSession as Record<string, unknown>,
             inputMessages: messages as unknown[],
             assistantMessage: assistantMsg,
             protocol: "anthropic",
@@ -2139,10 +2143,9 @@ function consumeAnthropicStream(stream: ReadableStream<Uint8Array>, ctx: Anthrop
         //     flushPendingWrites as a fallback, avoiding L0 loss when the event loop exits without flushing during a pod rolling update.
         //   - withL0Retry retries with backoff 3 times (~3.5s), shielding wamf kernel blips / 5xx / network jitter.
         trackWrite(
-          withL0Retry(() => recordWamfTurn(
+          withL0Retry((writeId) => recordWamfTurn(
             ctx.wamfClient!, ctx.wamfIdentity, ctx.wamfUserMessage,
-            outputText || null,
-          )).catch((err: unknown) => pipe.error("WAMF_L0", err))
+            outputText || null, writeId)).catch((err: unknown) => pipe.error("WAMF_L0", err))
         );
       } else if (isMainDialog && ctx.wamfClient) {
         logExtractionSkipped(ctx.config, "wamf-memory", ctx.sessionKeyForSkill);

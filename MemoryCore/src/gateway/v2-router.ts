@@ -718,6 +718,11 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
   }
 
   const embedding = deps.getEmbedding();
+  // Retried writes reuse identity-bound IDs. Separate turns keep distinct IDs.
+  const writeId = (body as { write_id?: unknown }).write_id;
+  if (writeId !== undefined && (typeof writeId !== "string" || !/^[a-zA-Z0-9_-]{1,96}$/.test(writeId))) {
+    return errorEnvelope(400, "Invalid write_id", requestId);
+  }
   const acceptedIds: string[] = [];
   const acceptedRecords: L0Record[] = [];
   const ingestBaseMs = Date.now();
@@ -726,7 +731,12 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
     // Full UUID (hyphens stripped, 32 hex) — do NOT truncate. At ~1e8 messages
     // a 12-hex (48-bit) id collides ~18 times by the birthday bound, and an
     // upsert-based write would silently overwrite the colliding message.
-    const id = `msg-${randomUUID().replace(/-/g, "")}`;
+    const id = writeId && store.insertL0Once
+      ? "msg-" + createHash("sha256").update(JSON.stringify([
+          auth.serviceId, iso?.teamId, iso?.userId, iso?.agentId, session_id, iso?.taskId,
+          writeId, index, msg.role, msg.content,
+        ])).digest("hex").slice(0, 32)
+      : "msg-" + randomUUID().replace(/-/g, "");
     const ingestRecordedAtMs = ingestBaseMs + index;
     const recordedAtMs = msg.recorded_at
       ? new Date(msg.recorded_at).getTime()
@@ -753,7 +763,9 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
   // single batch insert when the store supports it AND no per-message embedding
   // is required (keyword-only backends, e.g. Mongo). Otherwise fall back to the
   // per-record upsert loop (sqlite/mongodb, incl. vector embedding).
-  if (store.insertL0Batch && !embedding) {
+  const inserted: L0Record[] = [];
+  if (store.insertL0Batch && !embedding && !writeId) {
+    inserted.push(...acceptedRecords);
     await store.insertL0Batch(acceptedRecords);
   } else {
     for (const record of acceptedRecords) {
@@ -761,7 +773,12 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
       if (embedding) {
         try { emb = await embedding.embed(record.messageText); } catch (e) { console.warn(`[v2-router] L0 embedding failed:`, e); }
       }
-      await store.upsertL0(record, emb);
+      if (writeId && store.insertL0Once) {
+        if (await store.insertL0Once(record, emb)) inserted.push(record);
+      } else {
+        await store.upsertL0(record, emb);
+        inserted.push(record);
+      }
     }
   }
 
@@ -769,7 +786,7 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
   // Each role=user message counts as one conversation round for threshold/timer logic.
   // teamId/agentId are passed through to captureAtomic to decide the hash slot and lock granularity.
   if (deps.notifyPipeline) {
-    const rounds = messages.filter((m) => m.role === "user").length;
+    const rounds = inserted.filter((m) => m.role === "user").length;
     if (rounds > 0) {
       try {
         await deps.notifyPipeline(auth.serviceId, session_id, rounds, iso?.teamId, iso?.agentId);
@@ -790,7 +807,7 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
     if (storage) {
       try {
         const linesByRecordKey = new Map<string, string[]>();
-        for (const record of acceptedRecords) {
+        for (const record of inserted) {
           const recordKey = StoragePaths.conversation(formatLocalDateForJsonl(new Date(record.recordedAt)));
           const lines = linesByRecordKey.get(recordKey) ?? [];
           lines.push(JSON.stringify({
@@ -818,8 +835,8 @@ async function handleConversationAdd(body: unknown, auth: V2AuthContext, request
   }
 
   // Report memory usage (non-fatal)
-  if (deps.quotaManager && acceptedIds.length > 0) {
-    deps.quotaManager.reportMemoryAdded(auth.serviceId, acceptedIds.length).catch(() => {});
+  if (deps.quotaManager && inserted.length > 0) {
+    deps.quotaManager.reportMemoryAdded(auth.serviceId, inserted.length).catch(() => {});
   }
 
   return successEnvelope<ConversationAddData>(
@@ -1183,7 +1200,16 @@ async function handleAtomicUpdate(body: unknown, _auth: V2AuthContext, requestId
   return successEnvelope<AtomicUpdateData>({ id, version: `v${updatedVersion}`, updated_at: now }, requestId);
 }
 
+// session_id identifies the caller. Only an explicit filter narrows cross-session recall.
+function atomicSessionFilter(body: unknown) {
+  const value = (body as { filter_session_id?: unknown } | null)?.filter_session_id;
+  if (value === undefined) return undefined;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 async function handleAtomicQuery(body: unknown, _auth: V2AuthContext, requestId: string, deps: V2RouterDeps): Promise<ApiResponseEnvelope> {
+  const sessionFilter = atomicSessionFilter(body);
+  if (sessionFilter === null) return errorEnvelope(400, "Invalid session filter", requestId);
   const parsed = atomicQueryRequestSchema.safeParse(body);
   if (!parsed.success) return errorEnvelope(400, formatZodError(parsed.error), requestId);
   const { type, time_start, time_end } = parsed.data;
@@ -1199,6 +1225,7 @@ async function handleAtomicQuery(body: unknown, _auth: V2AuthContext, requestId:
   // Use paginated query if available
   if (store.queryL1Paginated) {
     const result = await store.queryL1Paginated({
+      sessionId: sessionFilter,
       type, timeStart: time_start, timeEnd: time_end, limit, offset,
       teamId: iso?.teamId, userId: iso?.userId, agentId: iso?.agentId, taskId: iso?.taskId,
     });
@@ -1218,6 +1245,7 @@ async function handleAtomicQuery(body: unknown, _auth: V2AuthContext, requestId:
   // Fallback: legacy
   const allRecords = await store.queryL1Records();
   let filtered = allRecords;
+  if (sessionFilter) filtered = filtered.filter((r) => r.session_id === sessionFilter);
   if (type) filtered = filtered.filter((r) => r.type === type);
   if (iso?.teamId) filtered = filtered.filter((r) => r.team_id === iso.teamId);
   if (iso?.userId) filtered = filtered.filter((r) => r.user_id === iso.userId);
@@ -1263,6 +1291,8 @@ async function handleAtomicCount(body: unknown, _auth: V2AuthContext, requestId:
 }
 
 async function handleAtomicSearch(body: unknown, auth: V2AuthContext, requestId: string, deps: V2RouterDeps): Promise<ApiResponseEnvelope> {
+  const sessionFilter = atomicSessionFilter(body);
+  if (sessionFilter === null) return errorEnvelope(400, "Invalid session filter", requestId);
   const parsed = atomicSearchRequestSchema.safeParse(body);
   if (!parsed.success) return errorEnvelope(400, formatZodError(parsed.error), requestId);
   const { query, type } = parsed.data;
@@ -1278,7 +1308,7 @@ async function handleAtomicSearch(body: unknown, auth: V2AuthContext, requestId:
     ...(iso.userId ? { userId: iso.userId } : {}),
     ...(iso.agentId ? { agentId: iso.agentId } : {}),
     ...(iso.taskId ? { taskId: iso.taskId } : {}),
-    // Do not pass sessionId: L1 recall should span sessions (agent dimension)
+    ...(sessionFilter ? { sessionId: sessionFilter } : {}),
   } : undefined;
   const result = await executeMemorySearch({
     query, limit, type,

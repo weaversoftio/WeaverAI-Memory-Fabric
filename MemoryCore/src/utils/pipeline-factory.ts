@@ -487,10 +487,10 @@ export function createL1Runner(opts: {
               content: m.content,
               timestamp: m.timestamp,
               sessionId: g.sessionId,
-              teamId: undefined,
-              taskId: undefined,
-              userId: "",
-              agentId: "",
+              teamId: m.teamId,
+              taskId: m.taskId,
+              userId: m.userId ?? "",
+              agentId: m.agentId ?? "",
               recordedAtMs: m.recordedAtMs,
             });
           }
@@ -536,7 +536,7 @@ export function createL1Runner(opts: {
       let maxRecordedAtMs = 0;
       for (const m of processed) {
         if (m.recordedAtMs > maxRecordedAtMs) maxRecordedAtMs = m.recordedAtMs;
-        const groupKey = `${m.userId}\u0000${m.agentId}\u0000${m.sessionId}`;
+        const groupKey = JSON.stringify([m.teamId, m.userId, m.agentId, m.sessionId, m.taskId]);
         let g = groupMap.get(groupKey);
         if (!g) {
           g = { sessionId: m.sessionId, teamId: m.teamId, taskId: m.taskId, userId: m.userId, agentId: m.agentId, messages: [] };
@@ -590,6 +590,7 @@ export function createL1Runner(opts: {
       let totalExtracted = 0;
       let totalStored = 0;
       let lastSceneName: string | undefined;
+      let lastSceneScope: string | undefined;
       const profileScopes = new Set<string>();
       const l1PromptTargets = groups.map((group) => ({
         teamId: group.teamId,
@@ -603,6 +604,7 @@ export function createL1Runner(opts: {
           `${TAG} [l1] Group sessionId=${group.sessionId || "(empty)"}: ${group.messages.length} messages`,
         );
 
+        const scope = JSON.stringify([group.teamId, group.userId, group.agentId, group.sessionId, group.taskId]);
         const l1Result = await extractL1Memories({
           messages: group.messages,
           sessionKey,
@@ -623,7 +625,7 @@ export function createL1Runner(opts: {
               agentId: group.agentId,
               layer: "l1",
             })),
-            previousSceneName: lastSceneName ?? (runnerState.last_scene_name || undefined),
+            previousSceneName: runnerState.last_scene_scope === scope ? runnerState.last_scene_name || undefined : undefined,
             vectorStore,
             embeddingService,
             conflictRecallTopK: cfg.embedding.conflictRecallTopK,
@@ -651,13 +653,14 @@ export function createL1Runner(opts: {
         }
         if (l1Result.lastSceneName) {
           lastSceneName = l1Result.lastSceneName;
+          lastSceneScope = scope;
         }
       }
 
       // Use maxRecordedAtMs (write time) of the **processed** slice as cursor —
       // always positive, remote-store-safe. Boundary alignment guarantees we will not
       // skip same-ms siblings on the next round.
-      await checkpoint.markL1ExtractionComplete(sessionKey, totalStored, maxRecordedAtMs || undefined, lastSceneName);
+      await checkpoint.markL1ExtractionComplete(sessionKey, totalStored, maxRecordedAtMs || undefined, lastSceneName, lastSceneScope);
       logger.info(
         `${TAG} [l1] L1 complete: extracted=${totalExtracted}, stored=${totalStored} (${groups.length} group(s))`,
       );

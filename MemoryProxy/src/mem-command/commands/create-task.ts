@@ -100,6 +100,10 @@ export async function executeCreateTask(ctx: MemCommandContext): Promise<MemComm
       );
     }
 
+    if (result.bindFailed) return finalize(
+      "Task " + result.taskId + " was created, but binding failed. Use mem:session-reset to select it. Do not create it again.",
+      false, { reason: "bind_failed", created_task_id: result.taskId },
+    );
     const prevLine = result.previousTaskId
       ? `\n\n(Previous Task \`${result.previousTaskId}\` unbound)`
       : "";
@@ -213,6 +217,10 @@ export async function executeCreateTask(ctx: MemCommandContext): Promise<MemComm
     );
   }
 
+  if (result.bindFailed) return finalize(
+    "Task " + result.taskId + " was created, but binding failed. Use mem:session-reset to select it. Do not create it again.",
+    false, { reason: "bind_failed", created_task_id: result.taskId },
+  );
   // Unbound branch: persisted directly
   return finalize(
     `✅ Task created and bound to this session.\n\n` +

@@ -148,6 +148,7 @@ export interface TaskFromSessionResult {
   cancelled?: boolean;
   /** create overwrite branch: the previously bound old task_id (for the returned text) */
   previousTaskId?: string;
+  bindFailed?: boolean;
   /** Failure reason, for callers to assemble user-visible text */
   error?: string;
 }
@@ -277,11 +278,13 @@ function normalizeDesc(d: string | null | undefined): string | undefined {
 
 /** Generate the pending key from the resolved session (including the team/agent/session triple). */
 function pendingKeyOf(resolved: ResolvedSession, agentSource: string, sessionKey: string): string {
+  const binding = JSON.stringify([resolved.sessionInfo.space_id, resolved.userId, sessionKey,
+    resolved.sessionInfo.task_id, resolved.state.resetEpoch, resolved.state.startedAt]);
   return makePendingKey({
     team_id: resolved.teamId,
     // The agent of pending-store uses sessionInfo.agent_id (a kernel-side concept); fall back to agentSource if missing
     agent_id: resolved.sessionInfo.agent_id ?? agentSource,
-    session_id: sessionKey,
+    session_id: binding,
   });
 }
 
@@ -311,7 +314,7 @@ async function doCreateAndBind(
     return { ok: false, error: `metadata createTask failed: ${err instanceof Error ? err.message : String(err)}` };
   }
   try {
-    await bindTaskIdToSession(input.sessionKey, input.agentSource, created.task_id);
+    await bindTaskToSession(input, resolved, created);
   } catch (err) {
     return {
       ok: true,
@@ -426,6 +429,7 @@ export async function createTaskFromSession(
     title: created.title,
     description: normalizeDesc(created.description),
     status: created.status,
+    ...(persisted.bindWarning ? { bindFailed: true } : {}),
     ...(combinedWarning ? { error: combinedWarning } : {}),
   };
 }
@@ -607,7 +611,7 @@ export async function confirmPendingTaskAction(
       description: normalizeDesc(t.description),
       status: t.status,
       previousTaskId,
-      ...(persisted.bindWarning ? { error: persisted.bindWarning } : {}),
+      ...(persisted.bindWarning ? { bindFailed: true, error: persisted.bindWarning } : {}),
     };
   }
 
@@ -626,6 +630,11 @@ export async function confirmPendingTaskAction(
     };
   }
   clearPending(key);
+  try {
+    await bindTaskToSession(input, resolved, updated);
+  } catch {
+    return { success: false, error: "Task saved but session changed. Check the active task and run mem:sync." };
+  }
   return {
     success: true,
     taskId: updated.task_id,
@@ -652,20 +661,25 @@ export async function cancelPendingTaskAction(
 
 // -- Internal: write the taskId back to sessionInfo ------------------------
 
-async function bindTaskIdToSession(
-  sessionKey: string,
-  agentSource: string,
-  taskId: string,
+async function bindTaskToSession(
+  {sessionKey, agentSource, spaceId}: {sessionKey: string; agentSource: string; spaceId: string},
+  resolved: ResolvedSession,
+  task: TaskEntity,
 ): Promise<void> {
-  const compositeKey = `${agentSource}:${sessionKey}`;
+  const compositeKey = agentSource + ":" + sessionKey;
   const store = getSessionStore();
   const state = store.get(compositeKey);
-  if (!state || !state.sessionInfo) {
-    throw new Error(`session ${sessionKey} vanished during bind`);
+  if (!state?.sessionInfo || state.sessionInfo !== resolved.sessionInfo ||
+      task.team_id !== resolved.teamId || !task.task_id) {
+    throw new Error("Task binding changed during save");
   }
-  const newSessionInfo: SessionInfo = { ...state.sessionInfo, task_id: taskId };
-  const newState: SessionInitState = { ...state, sessionInfo: newSessionInfo };
-  await store.set(compositeKey, newState);
+  await store.set(compositeKey, {
+    ...state,
+    sessionInfo: { ...state.sessionInfo, task_id: task.task_id },
+    taskDetail: { id: task.task_id, name: task.title, description: task.description ?? undefined },
+  });
+  const { getHookCacheRepo } = await import("../db/hookCacheRepo.js");
+  await getHookCacheRepo().clearBySession(state.sessionInfo.space_id ?? spaceId, resolved.userId, agentSource, state.sessionInfo.session_id);
 }
 
 // ── HTTP Handlers ─────────────────────────────────────────────────────────

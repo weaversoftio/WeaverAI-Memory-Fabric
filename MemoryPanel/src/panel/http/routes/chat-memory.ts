@@ -1138,6 +1138,8 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
     const cred = toKernelCredentials(ctx, { timeoutMs: 15_000 });
 
     // v3 strict isolation: session_id is required. For the management-plane aggregation scenario pass 'default'
+    const scope = await memoryReadScope(deps, ctx, body, parsed.teamId, layer);
+    if (!scope) return respondControlError(c, 403, "MEMORY_SCOPE_DENIED");
     const idFields = {
       team_id: parsed.teamId,
       agent_id: parsed.agentId,
@@ -1156,7 +1158,7 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
         // The kernel /v3/conversation/query's time_end is recorded_at_ms <= timeEndMs (inclusive),
         // while cursor semantics require exclusive (< beforeTs), otherwise the last item would be returned again.
         // Subtract 1ms to turn inclusive into exclusive. Millisecond precision is enough (duplicates within the same ms are rare and the frontend has id dedup as a fallback).
-        const l0Query: Record<string, unknown> = { ...noSid };
+        const l0Query: Record<string, unknown> = { ...noSid, ...scope };
         if (timeStart) l0Query.time_start = timeStart;
         // Take the earlier of the cursor upper bound (before_ts) and the filter upper bound (time_end) (intersection): paging must not go beyond the time range the user selected.
         let l0TimeEnd = timeEnd;
@@ -1222,7 +1224,7 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
       }
 
       if (layer === "L1") {
-        const l1Query: Record<string, unknown> = { ...idFields, limit, offset };
+        const l1Query: Record<string, unknown> = { ...idFields, ...scope, limit, offset };
         if (timeStart) l1Query.time_start = timeStart;
         if (timeEnd) l1Query.time_end = timeEnd;
         const env = await deps.kernelHttp.postEnvelope<{
@@ -1819,6 +1821,8 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
     );
     if (!canRead) return respondControlError(c, 403, "ASSET_NOT_ACCESSIBLE");
 
+    const scope = await memoryReadScope(deps, ctx, body, parsed.teamId, layer);
+    if (!scope) return respondControlError(c, 403, "MEMORY_SCOPE_DENIED");
     const idFields = {
       team_id: parsed.teamId,
       agent_id: parsed.agentId,
@@ -1834,7 +1838,7 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
         void _drop;
         const env = await deps.kernelHttp.postEnvelope<{
           messages?: unknown[];
-        }>("/v3/conversation/search", { ...noSid, query, limit }, cred);
+        }>("/v3/conversation/search", { ...noSid, ...scope, query, limit }, cred);
         if (env.code !== 0) return respondEnvelope(c, env);
         const data =
           (env.data as { messages?: Array<Record<string, unknown>> } | null) ??
@@ -1865,7 +1869,7 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
       // L1: atomic memory retrieval
       const env = await deps.kernelHttp.postEnvelope<{ items?: unknown[] }>(
         "/v3/atomic/search",
-        { ...idFields, query, limit, ...(type ? { type } : {}) },
+        { ...idFields, ...scope, query, limit, ...(type ? { type } : {}) },
         cred,
       );
       if (env.code !== 0) return respondEnvelope(c, env);
@@ -1930,6 +1934,26 @@ function buildCtx(c: import("hono").Context): MetaCallContext {
     gatewayApiKey: panelMeta.gatewayApiKey,
     userKey: panelMeta.userKey,
     reqId: c.get("reqId"),
+  };
+}
+
+// This only narrows a previously authorized memory block. Task access is checked
+// under the caller's identity even when reading a borrowed agent's block.
+export async function memoryReadScope(deps: PanelDeps, ctx: MetaCallContext,
+  body: Record<string, unknown>, teamId: string, layer: string) {
+  const task = body.task_id;
+  const session = body.filter_session_id;
+  for (const value of [task, session]) {
+    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 512)) return null;
+  }
+  if (typeof task === "string") {
+    const result = await deps.metaKernel.invoke("task/get", { task_id: task.trim() }, ctx);
+    const record = result.data as { team_id?: string; task_id?: string } | undefined;
+    if (result.code !== 0 || record?.team_id !== teamId || record.task_id !== task.trim()) return null;
+  }
+  return {
+    ...(typeof task === "string" ? { task_id: task.trim() } : {}),
+    ...(typeof session === "string" ? (layer === "L0" ? { session_id: session.trim() } : { filter_session_id: session.trim() }) : {}),
   };
 }
 

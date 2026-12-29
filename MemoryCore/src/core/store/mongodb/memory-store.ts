@@ -380,6 +380,16 @@ export class MongoMemoryStore implements IMemoryStore {
   // L0 write
   // ════════════════════════════════════════════════════════
 
+  async insertL0Once(record: L0Record): Promise<boolean> {
+    const coll = await this.coll(COLLECTIONS.L0);
+    const doc = l0RecordToDoc(record);
+    const result = await coll.updateOne(
+      { _id: doc._id, team_id: doc.team_id, agent_id: doc.agent_id } as never,
+      { $setOnInsert: doc } as never, { upsert: true },
+    );
+    return result.upsertedCount === 1;
+  }
+
   async upsertL0(record: L0Record, _embedding?: Float32Array): Promise<boolean> {
     const coll = await this.coll(COLLECTIONS.L0);
     const doc = l0RecordToDoc(record);

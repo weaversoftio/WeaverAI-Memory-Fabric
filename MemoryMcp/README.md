@@ -151,3 +151,27 @@ try { npm test } finally { Remove-Item Env:MCP_TEST_PIPE }
 ```
 
 The pipe mode exercises the MCP SDK, server, HTTP parser and version headers with synthetic identities. Hook tests still use TCP. A passing pipe run does not verify the desktop client, platform or network path.
+
+## Claude Code with both Proxy and MCP
+
+Choose one automatic recorder for each Claude deployment. The default standalone
+MCP hooks still respect project saving preferences and the chat opt-out marker.
+
+For a dedicated MCP instance serving **only Claude clients already recorded by
+MemoryProxy**, set `MEMORY_CLAUDE_CAPTURE_OWNER=proxy` on the MCP service.
+This disables Claude hook injection and automatic hook saving. Explicit MCP
+tools and Cursor hooks remain available. Leave it unset on mixed or standalone
+installations. Confirm Proxy capture, access controls and retention policy first.
+MCP project preferences and #nomemory do not turn off separate Proxy capture.
+
+Before enabling the option, test a synthetic prompt and reply in a disposable
+environment. Confirm that the Proxy records the expected team, user, agent,
+session and task, with no second Claude hook import. Remove the setting to
+return to standalone hooks. This does not modify existing history.
+
+For task changes on Proxy, enter `mem:session-reset` and reselect the agent
+and task. Claude retains prior dialogue. Use a clean conversation when isolation
+is needed. Use `mem:sync` after out-of-band task edits. In Chat Memory, select
+a task and optionally enter a session ID to narrow L0 and L1. L2 and L3 remain
+shared across tasks. Update Core before Panel and Proxy for session filtering
+and retry-safe writes.

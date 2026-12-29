@@ -1237,9 +1237,13 @@ export async function handleChatCompletions(
 
       // L0 write - synchronous await guarantees persistence before returning (unlike the trackWrite/withL0Retry
       // fallback of the main conversation path; here the mem command is a "this once only" path and must wait explicitly).
+      // Task drafts and failed binds do not belong in the previous task's memory.
+      const createdId = memResult.data?.task_id;
+      const captureSession = memCmd.command !== "create-task" ? sessionInfo
+        : memResult.success && typeof createdId === "string" ? { ...sessionInfo, task_id: createdId } : null;
       const wamfClientForMem = createWamfClient(config, spaceId);
       const wamfIdentityForMem = deriveWamfIdentity({
-        sessionInfo: sessionInfo as Record<string, unknown> | null | undefined,
+        sessionInfo: captureSession as Record<string, unknown> | null | undefined,
         userId: userId || null,
         sessionKey,
       });
@@ -1253,7 +1257,7 @@ export async function handleChatCompletions(
       }
 
       // Skill extract trigger - ensures conversation turn counting accumulates normally (symmetric with the anthropic side)
-      if (isExtractionAllowed(config, "skill")) {
+      if (captureSession && isExtractionAllowed(config, "skill")) {
         try {
           // In the OpenAI protocol assistant content is a string; on the normalize-conversation side
           // convertOpenAIAssistant handles the string form as a fallback.
@@ -1262,7 +1266,7 @@ export async function handleChatCompletions(
             config,
             sessionKey,
             agentSource,
-            sessionInfo: sessionInfo as Record<string, unknown>,
+            sessionInfo: captureSession as Record<string, unknown>,
             inputMessages: messages as unknown[],
             assistantMessage: assistantMsg,
             protocol: "openai",
@@ -2331,10 +2335,9 @@ function createUsageTapTransform(ctx: TapContext): TransformStream<Uint8Array, U
       //     flushPendingWrites waits or times out as a fallback, avoiding L0 loss during a pod rolling update.
       //   - withL0Retry handles wamf kernel blips / 5xx (3 backoff retries, ~3.5s total).
       trackWrite(
-        withL0Retry(() => recordWamfTurn(
+        withL0Retry((writeId) => recordWamfTurn(
           ctx.wamfClient!, ctx.wamfIdentity, ctx.wamfUserMessage,
-          outputMessageContent(outputMessage),
-        )).catch((err: unknown) => pipe.error("WAMF_L0", err))
+          outputMessageContent(outputMessage), writeId)).catch((err: unknown) => pipe.error("WAMF_L0", err))
       );
     } else if (ctx.wamfClient) {
       logExtractionSkipped(ctx.config, "wamf-memory", ctx.sessionKeyForSkill);

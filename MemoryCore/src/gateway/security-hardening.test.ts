@@ -53,9 +53,41 @@ describe("gateway HTTP hardening", () => {
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(`${base}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${API_KEY}`, ...headers },
+      headers: { "content-type": "application/json", authorization: `Bearer ${API_KEY}`, "x-wamf-service-id": "default", ...headers },
       body: JSON.stringify(body),
     });
+
+  it("deduplicates retried turn writes and preserves intentional repeats and task scopes", async () => {
+    const identity = { team_id: "team", user_id: "user", agent_id: "agent", session_id: "session" };
+    const add = async (task_id: string, write_id: string) => {
+      const res = await post("/v3/conversation/add", { ...identity, task_id, write_id,
+        messages: [{ role: "user", content: "synthetic marker" }] });
+      const body = await res.json() as any;
+      expect(body.code, body.message).toBe(0);
+      return body.data.accepted_ids[0];
+    };
+    const first = await add("A", "turn-1");
+    expect(await add("A", "turn-1")).toBe(first);
+    expect(await add("A", "turn-2")).not.toBe(first);
+    expect(await add("B", "turn-1")).not.toBe(first);
+    const query = await post("/v3/conversation/query", {...identity, task_id:"A"});
+    expect(await query.json()).toMatchObject({code:0, data:{total:2}});
+  });
+
+  it("filters atomic memory by session without breaking cross-session queries", async () => {
+    const identity = {team_id:"team", user_id:"user", agent_id:"agent", task_id:"A"};
+    for (const session_id of ["one","two"]) {
+      const res = await post("/v3/atomic/add", {...identity, session_id, content:"taskmarker " + session_id, type:"work_fact", priority:1});
+      const data = await res.json() as any;
+      expect(data.code, data.message).toBe(0);
+    }
+    const query = async (filter_session_id?:string) => (await post("/v3/atomic/query",
+      {...identity, session_id:"default", filter_session_id})).json();
+    expect(await query()).toMatchObject({code:0,data:{total:2}});
+    expect(await query("one")).toMatchObject({code:0,data:{total:1, items:[{content:"taskmarker one"}]}});
+    const hits = await post("/v3/atomic/search", {...identity, session_id:"default", filter_session_id:"two",query:"taskmarker"});
+    expect(await hits.json()).toMatchObject({code:0,data:{items:[{content:"taskmarker two"}]}});
+  });
 
   it("rejects an instance id that climbs out of the data directory", async () => {
     const res = await post(

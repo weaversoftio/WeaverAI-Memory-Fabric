@@ -1790,8 +1790,14 @@ export const heIL = {
   'guide.mem.group.task.sub': 'יצירה ועדכון של המשימה המשויכת (עם תהליך אישור)',
 
   // Commands: everyday
-  'guide.mem.cmd.sessionReset.desc':
-    'איפוס שיוך הצוות / ה-Agent / המשימה של הסשן ופתיחה מחדש של הבחירה מיד.',
+  'memory.scope.task': 'משימה',
+  'memory.scope.allTasks': 'כל המשימות',
+  'memory.scope.session': 'מזהה שיחה',
+  'memory.scope.apply': 'החלה',
+  'memory.scope.clear': 'ניקוי מסננים',
+  'memory.scope.shared': 'הסינון חל על שיחות ועובדות (L0/L1). תרחישים ופרופילים (L2/L3) משותפים למשימות.',
+  'memory.scope.failed': 'טעינת המשימות נכשלה.',
+  'guide.mem.cmd.sessionReset.desc': 'אפשר להחליף משימה בלי לצאת מ-Claude Code. בחרו שוב סוכן ומשימה. ההודעות הקודמות נשארות בשיחה.',
   'guide.mem.cmd.sync.desc':
     'רענון כל הזרקות הנכסים של הסשן (Skill / זיכרון / ידע / תיאורי משימה ו-Agent).',
   'guide.mem.cmd.createSkill.desc':

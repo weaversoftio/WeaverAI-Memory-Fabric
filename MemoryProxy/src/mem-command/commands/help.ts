@@ -7,6 +7,10 @@ import { buildMemResponse } from "../response-builder.js";
 
 const HELP_TEXT = `## Supported mem: commands
 
+**Change tasks without exiting Claude Code** — use mem:session-reset and reselect your agent and task. Claude retains earlier dialogue. Use a clean conversation for unrelated work.
+
+Use mem:update-task to review progress before switching. Use mem:sync to refresh the selected task and assets.
+
 | Command | What it does |
 |------|------|
 | mem:default-save / default-lock / default-unlock / default-clear | Manage the default team, agent and task for new sessions when enabled |

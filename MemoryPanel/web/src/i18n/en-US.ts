@@ -1791,8 +1791,14 @@ export const enUS = {
   'guide.mem.group.task.sub': 'Create and update the bound Task (with confirmation flow)',
 
   // Commands: everyday
-  'guide.mem.cmd.sessionReset.desc':
-    'Reset this session\u2019s team / Agent / Task binding and immediately re-open the selection.',
+  'memory.scope.task': 'Task',
+  'memory.scope.allTasks': 'All tasks',
+  'memory.scope.session': 'Session ID',
+  'memory.scope.apply': 'Apply',
+  'memory.scope.clear': 'Clear filters',
+  'memory.scope.shared': 'Filters apply to conversations and facts (L0/L1). Scenes and profiles (L2/L3) are shared across tasks.',
+  'memory.scope.failed': 'Could not load tasks.',
+  'guide.mem.cmd.sessionReset.desc': 'Switch tasks without exiting Claude Code. Reselect your Agent and Task. Earlier dialogue remains in Claude.',
   'guide.mem.cmd.sync.desc':
     'Refresh all asset injections for this session (Skill / memory / Knowledge / Task & Agent descriptions).',
   'guide.mem.cmd.createSkill.desc':

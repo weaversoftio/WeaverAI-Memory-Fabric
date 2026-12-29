@@ -344,6 +344,10 @@ export function createMemoryBridgeHandler(
       return envelope(40101, `${TAG} session not initialized; cannot derive identity`, 401);
     }
 
+    if (ids.space_id && ids.space_id !== spaceId) {
+      return envelope(40301, "Memory session belongs to a different service", 403);
+    }
+
     let inboundBody: Record<string, unknown> = {};
     try {
       const raw = await c.req.text();
@@ -380,10 +384,10 @@ export function createMemoryBridgeHandler(
       typeof inboundBody.session_id === "string" && inboundBody.session_id.trim()
         ? inboundBody.session_id.trim()
         : undefined;
-    const modelTaskId =
-      typeof inboundBody.task_id === "string" && inboundBody.task_id.trim()
-        ? inboundBody.task_id.trim()
-        : undefined;
+    // A model may narrow the current task by session, never switch tasks by crafting a query.
+    if ("task_id" in inboundBody && inboundBody.task_id !== ids.task_id) {
+      return envelope(40301, "Task does not match the active binding", 403);
+    }
 
     const upstreamUrl = `${config.coreSkill.endpoint.replace(/\/$/, "")}/v3/${sub}`;
     const upstreamToken =
@@ -397,9 +401,7 @@ export function createMemoryBridgeHandler(
     };
 
     const ctxs = await resolveMemoryCtxs(config, ids, sessionKey);
-    // task_id priority: caller-explicit > session injection. session_id stays "caller-explicit only",
-    // because search types want to span sessions (agent dimension) by default; task_id is an identity dimension and should still be forced.
-    const effectiveTaskId = modelTaskId ?? ids.task_id;
+    const effectiveTaskId = ids.task_id;
     const makeOutbound = (target: FixedAssetCtx): Record<string, unknown> => ({
       ...inboundBody,
       user_id: target.userId,

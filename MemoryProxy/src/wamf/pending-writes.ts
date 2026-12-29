@@ -18,10 +18,8 @@
  *   - when `recordWamfTurn(client, identity=null | userMessage=null)`, the client side returns
  *     directly and this module does not get involved.
  *
- * Duplicate write risk: if the first POST already reached the wamf kernel but the client retries after reading a 5xx timeout,
- * the kernel may receive two L0 entries with identical content (wamf `/v3/conversation/add` currently has no
- * idempotency-key). Acceptable: better duplicated than lost; and the two retried POST payloads are exactly
- * identical, the L1/L2/L3 distillation pipeline is idempotent (one entry per hash), so only L0 is redundant in observation.
+ * The retry callback receives one write ID per logical turn. Updated Core stores
+ * insert each scoped record once even when the first response is lost.
  */
 
 const pendingWrites = new Set<Promise<unknown>>();
@@ -72,15 +70,16 @@ export async function flushPendingWrites(deadlineMs: number = 10_000): Promise<{
  * Only retry "worth retrying" errors (network, 5xx, 408, 429); 4xx client errors are thrown directly.
  */
 export async function withL0Retry<T>(
-  fn: () => Promise<T>,
+  fn: (writeId: string) => Promise<T>,
   opts: { attempts?: number; baseMs?: number } = {},
 ): Promise<T> {
+  const writeId = crypto.randomUUID();
   const attempts = opts.attempts ?? 3;
   const baseMs = opts.baseMs ?? 500;
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
-      return await fn();
+      return await fn(writeId);
     } catch (err) {
       lastErr = err;
       if (!isRetryable(err) || i === attempts - 1) throw err;

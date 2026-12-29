@@ -49,6 +49,7 @@ export interface RunnerSessionState {
   last_l1_cursor: number;
   /** Last scene name from the most recent L1 extraction (for cross-batch continuity) */
   last_scene_name: string;
+  last_scene_scope?: string;
 }
 
 /**
@@ -306,6 +307,7 @@ export class CheckpointManager {
             last_captured_timestamp: (state.last_captured_timestamp as number) ?? 0,
             last_l1_cursor: (state.last_l1_cursor as number) ?? 0,
             last_scene_name: (state.last_scene_name as string) ?? "",
+            last_scene_scope: typeof state.last_scene_scope === "string" ? state.last_scene_scope : undefined,
           };
           cp.pipeline_states[key] = {
             ...DEFAULT_PIPELINE_STATE,
@@ -643,6 +645,7 @@ export class CheckpointManager {
     memoriesExtracted: number,
     cursorRecordedAtMs?: number,
     lastSceneName?: string,
+    lastSceneScope?: string,
   ): Promise<void> {
     let regressed = false;
     await this.mutate((cp) => {
@@ -660,7 +663,8 @@ export class CheckpointManager {
           regressed = true;
         }
       }
-      if (lastSceneName !== undefined) {
+      if (!regressed && lastSceneName !== undefined) {
+        state.last_scene_scope = lastSceneScope;
         state.last_scene_name = lastSceneName;
       }
       cp.total_memories_extracted += memoriesExtracted;

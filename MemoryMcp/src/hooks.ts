@@ -36,6 +36,7 @@ import { addReply, addToolUse, dropRound, sendRound, startRound, takeRound, type
 export type HookClient = "claude-code" | "cursor";
 
 export interface HookContext {
+  claudeProxyCapture?: boolean;
   hub: HubClient;
   identityCacheMs: number;
   defaultTarget: TargetHint;
@@ -259,6 +260,9 @@ const PAUSED_NOTE = `WeaverAI Memory Fabric: this chat is no longer saved (the u
 export async function handleHook(client: HookClient, input: unknown, ctx: HookContext): Promise<Record<string, unknown>> {
   const log = ctx.log ?? (() => {});
   if (client === "claude-code") {
+    // Dedicated proxy-backed installations already capture turns and inject context.
+    // Keep standalone and Cursor installations unchanged.
+    if (ctx.claudeProxyCapture) return {};
     const h = (input ?? {}) as ClaudeCodeHookInput;
     const session = `claude-code-${h.session_id ?? "unknown"}`;
     const project = projectOf(ctx, h.cwd);

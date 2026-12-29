@@ -88,7 +88,7 @@ export class WamfClient {
     return this.config.enabled && !!this.config.endpoint;
   }
 
-  async addConversation(identity: WamfIdentity, messages: WamfMessage[]): Promise<void> {
+  async addConversation(identity: WamfIdentity, messages: WamfMessage[], writeId?: string): Promise<void> {
     if (!this.isEnabled() || !this.config.writeL0 || messages.length === 0) return;
 
     const chunkedMessages = chunkConversationMessages(messages);
@@ -115,6 +115,7 @@ export class WamfClient {
           session_id: identity.sessionId,
           task_id: identity.taskId,
           messages: batch,
+          ...(writeId ? { write_id: writeId + "-" + offset } : {}),
         },
         identity.sessionId,
         identity.taskId,

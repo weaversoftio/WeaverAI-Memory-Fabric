@@ -1719,7 +1719,12 @@ export class VectorStore implements IMemoryStore {
    * **Fault-tolerant**: catches all errors internally, never throws.
    * Returns `true` on success, `false` on failure (logged as warning).
    */
-  upsertL0(record: L0Record, embedding: Float32Array | undefined): boolean {
+  insertL0Once(record: L0Record, embedding?: Float32Array): boolean {
+    return this.upsertL0(record, embedding, true);
+  }
+
+  upsertL0(record: L0Record, embedding: Float32Array | undefined, insertOnly = false): boolean {
+    if (insertOnly && this.degraded) throw new Error("Memory store unavailable");
     if (this.degraded) {
       this.logger?.warn(`${TAG} [L0-upsert] SKIPPED (degraded mode) id=${record.id}`);
       return false;
@@ -1737,10 +1742,12 @@ export class VectorStore implements IMemoryStore {
           : " (no embedding — metadata-only write)"),
       );
 
-      this.db.exec("BEGIN");
+      this.db.exec(insertOnly ? "BEGIN IMMEDIATE" : "BEGIN");
       try {
-        // Legacy callers may omit isolation fields; normalize them to the
-        // same default identity used by schema defaults and query filters.
+        if (insertOnly && this.stmtL0GetMeta.get(record.id)) {
+          this.db.exec("COMMIT");
+          return false;
+        }
         this.stmtL0UpsertMeta.run(
           record.id,
           record.sessionKey,
@@ -1803,6 +1810,7 @@ export class VectorStore implements IMemoryStore {
       this.logger?.debug?.(`${TAG} [L0-upsert] OK id=${record.id}${skipVec ? " (meta-only)" : ""}`);
       return true;
     } catch (err) {
+      if (insertOnly) throw err;
       this.logger?.warn(
         `${TAG} [L0-upsert] FAILED (non-fatal) id=${record.id}: ${err instanceof Error ? err.message : String(err)}`,
       );
