@@ -505,6 +505,12 @@ export class WamfGateway {
       const configSvc = new ConfigParamService(store, registry);
       await configSvc.initDefaults(registry, this.config.metadata);
       rawSvc.setConfigParamService(configSvc);
+      rawSvc.resolveSkillOwner = async (id, team) => {
+        const core = this.storePool?.mode === "mongodb"
+          ? await this.resolveSkillCoreForInstance(instanceId)
+          : this.core.getSkillCore();
+        return core?.getOwnerAgentId(id, team);
+      };
 
       // When archiving an Agent, also clear its chat_memory content (L0-L3 + vectors + files).
       // The metadata layer cannot get IMemoryStore / StorageAdapter, so the cleanup capability is

@@ -14,7 +14,7 @@
  */
 
 import { useState, useMemo, useEffect } from 'react';
-import { Button, Checkbox, Input, Modal } from '@/components/ui';
+import { Button, Checkbox, Input, Modal, Segment } from '@/components/ui';
 import { useTranslation } from 'react-i18next';
 import { ToolsIcon, CodeIcon, LibraryIcon, ChatIcon } from '@/components/ui/icons';
 import {
@@ -58,6 +58,7 @@ export default function AgentEditDialog({
     () => teams.filter((t) => t.team_id !== agent.team_id),
     [teams, agent.team_id],
   );
+  const [visibility, setVisibility] = useState(agent.visibility);
   const [name, setName] = useState(agent.name);
   const [description, setDescription] = useState(agent.description);
   const [rolePrompt, setRolePrompt] = useState(agent.role_prompt);
@@ -172,7 +173,8 @@ export default function AgentEditDialog({
     description !== agent.description ||
     rolePrompt !== agent.role_prompt ||
     rulesPrompt !== agent.rules_prompt;
-  const agentChanged = promptChanged || assetsChanged;
+  const visibilityChanged = visibility !== agent.visibility;
+  const agentChanged = promptChanged || visibilityChanged || assetsChanged;
   const saving = savingPrompt || savingAssets;
 
   /** Save the asset binding diff: wiki / code_graph use allocate/unbind, chat_memory uses the full setAgentFixed. */
@@ -242,6 +244,7 @@ export default function AgentEditDialog({
       // Runtime uses the full prompt text; metadata_json keeps the split of the two fields so the frontend can restore them when editing again.
       if (promptChanged) {
         await agentsApi.update(agent.agent_id, {
+          ...(visibilityChanged ? { visibility } : {}),
           name: nextName,
           description: nextDescription,
           prompt: [nextRolePrompt, nextRulesPrompt].filter(Boolean).join('\n\n'),
@@ -250,6 +253,8 @@ export default function AgentEditDialog({
             rules_prompt: nextRulesPrompt,
           }),
         });
+      } else if (visibilityChanged) {
+        await agentsApi.update(agent.agent_id, { visibility });
       }
       if (assetsChanged) {
         await saveAssetBindings();
@@ -378,6 +383,23 @@ export default function AgentEditDialog({
           <LightField label={t('agentEdit.name')}>
             <Input size="full" value={name} onChange={setName} disabled={saving || !canManage} />
           </LightField>
+
+          {(visibility === 'team' || visibility === 'private') && (
+            <LightField label={t('createAgent.visibility')}>
+              <Segment
+                disabled={saving || !canManage}
+                value={visibility}
+                onChange={(v) => setVisibility(v as 'team' | 'private')}
+                options={[
+                  { value: 'team', text: t('createAgent.visibility.team') },
+                  { value: 'private', text: t('createAgent.visibility.private') },
+                ]}
+              />
+              <div className="_memory-field-hint">
+                {visibility === 'team' ? t('createAgent.visibility.team.hint') : t('createAgent.visibility.private.hint')}
+              </div>
+            </LightField>
+          )}
 
           <LightField label={t('agentEdit.descLabel')}>
             <Input.TextArea

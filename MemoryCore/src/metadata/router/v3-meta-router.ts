@@ -306,11 +306,11 @@ const routeTable: Record<string, Handler> = {
   }),
   [`${V3_PREFIX}/agent-fixed-asset/list`]: bind(S.fixedAssetListSchema, async (d, c, s) => {
     await s.assertCallerCanReadAgentById(c, d.agent_id);
-    return s.listAgentFixedAssets(d.agent_id, resolvePagination(d));
+    return s.listAgentFixedAssets(d.agent_id, resolvePagination(d), c);
   }),
   [`${V3_PREFIX}/agent-fixed-asset/list-with-detail`]: bind(S.fixedAssetListWithDetailSchema, async (d, c, s) => {
     await s.assertCallerCanReadAgentById(c, d.agent_id);
-    return s.listAgentFixedAssetsWithDetail(d);
+    return s.listAgentFixedAssetsWithDetail(d, c);
   }),
   [`${V3_PREFIX}/agent-fixed-asset/summary-by-agents`]: bind(S.fixedAssetSummaryByAgentsSchema, (d, _c, s) =>
     s.summarizeAgentFixedAssetsByAgents({ agent_ids: d.agent_ids, asset_id: d.asset_id }),

@@ -1,3 +1,4 @@
+import { resolveCallerUserId } from '../knowledge/common.js';
 import type { Hono } from 'hono';
 import { isAllowedSkillAction } from '../../../api/skill-actions.js';
 import type { PanelDeps } from '../../../panel-deps.js';
@@ -46,7 +47,11 @@ export function registerSkillProxyRoutes(api: Hono, deps: PanelDeps): void {
       reqId: c.get('reqId'),
     };
 
-    const envelope = await deps.skillKernel.invoke(action, body, ctx);
+    // Skill visibility must use the authenticated caller, even if the body names another user.
+    const userId = await resolveCallerUserId(deps, ctx);
+    if (!userId) return respondControlError(c, 401, 'INVALID_USER_KEY');
+    c.set('resolvedUserId', userId);
+    const envelope = await deps.skillKernel.invoke(action, { ...body, user_id: userId }, ctx);
     return respondEnvelope(c, envelope);
   });
 }
