@@ -126,10 +126,10 @@ const DEFAULT_AGENT_METADATA_JSON = JSON.stringify({
 });
 
 /**
- * Visibility of an agent's own chat_memory asset: team agents share what they learn with the team
+ * Initial visibility of an agent's memory and learned skills: team agents share what they learn with the team
  * (so members can see the agent's task output); private agents (incl. default-agent-*) keep it private.
  */
-function chatMemoryVisibilityFor(agent: Pick<AgentEntity, "visibility">): AssetVisibility {
+function agentAssetVisibilityFor(agent: Pick<AgentEntity, "visibility">): AssetVisibility {
   return agent.visibility === "private" ? "private" : "team";
 }
 
@@ -1034,6 +1034,15 @@ export class MetadataService {
   async updateAgent(agentId: string, patch: Partial<AgentEntity>): Promise<AgentEntity> {
     const existing = await this.getAgentById(agentId);
     if (!existing) throw new MetadataError("agent_not_found", `agent not found: ${agentId}`);
+    // Protect legacy skills before sharing a formerly private agent, too.
+    if (patch.visibility && (existing.visibility === "private" || patch.visibility === "private")) {
+      for (let offset = 0; ; offset += 100) {
+        const page = await this.store.listAssetsByTeam(existing.team_id, { limit: 100, offset },
+          { asset_type: "skill", owner_user_id: existing.owner_user_id });
+        for (const asset of page.items) await this.enforceSkillPrivacy(asset, agentId);
+        if (!page.items.length || offset + page.items.length >= page.total) break;
+      }
+    }
     const updated = await this.store.updateAgent(agentId, patch);
     if (!updated) throw new MetadataError("agent_not_found", `agent not found: ${agentId}`);
     // The agent's own memory follows the agent: a team agent's learnings are readable by the team,
@@ -1041,7 +1050,7 @@ export class MetadataService {
     if (patch.visibility && patch.visibility !== existing.visibility) {
       const memoryAssetId = buildChatMemoryAssetId(updated.team_id, updated.agent_id);
       if (await this.getAssetById(memoryAssetId)) {
-        await this.store.updateAsset(memoryAssetId, { visibility: chatMemoryVisibilityFor(updated) });
+        await this.store.updateAsset(memoryAssetId, { visibility: agentAssetVisibilityFor(updated) });
       }
     }
     return updated;
@@ -1237,11 +1246,41 @@ export class MetadataService {
   }
 
   async getAssetById(assetId: string): Promise<AssetEntity | null> {
-    return this.store.getAssetById(assetId);
+    const asset = await this.store.getAssetById(assetId);
+    return asset && this.enforceSkillPrivacy(asset);
+  }
+
+  resolveSkillOwner?: (id: string, team: string) => Promise<string | null | undefined>;
+
+  // Legacy skills lack source_ref. Bindings alone do not establish ownership.
+  private async enforceSkillPrivacy(asset: AssetEntity, privatizing?: string): Promise<AssetEntity> {
+    if (asset.asset_type !== "skill" || asset.source_type !== "extracted" || asset.visibility === "private") return asset;
+    const origin = asset.source_ref || await this.resolveSkillOwner?.(asset.asset_id, asset.team_id);
+    if (!origin) return asset;
+    if (privatizing) {
+      if (origin !== privatizing) return asset;
+    } else {
+      const agent = await this.getAgentById(origin);
+      if (agent?.team_id !== asset.team_id || agent.visibility !== "private") return asset;
+    }
+    return await this.store.updateAsset(asset.asset_id, { visibility: "private", source_ref: origin })
+      ?? { ...asset, visibility: "private" };
   }
 
   async updateAsset(assetId: string, patch: Partial<AssetEntity>): Promise<AssetEntity> {
-    if (!(await this.getAssetById(assetId))) throw new MetadataError("asset_not_found", `asset not found: ${assetId}`);
+    const asset = await this.getAssetById(assetId);
+    if (!asset) throw new MetadataError("asset_not_found", "asset not found: " + assetId);
+    if (asset.asset_type === "skill" && asset.source_type === "extracted") {
+      if (patch.source_ref !== undefined && patch.source_ref !== asset.source_ref) {
+        throw new MetadataError("permission_denied", "Cannot change a learned skill's original agent");
+      }
+      if (patch.visibility && patch.visibility !== "private") {
+        const origin = asset.source_ref || await this.resolveSkillOwner?.(assetId, asset.team_id);
+        if (origin && (await this.getAgentById(origin))?.visibility === "private") {
+          throw new MetadataError("permission_denied", "Skills learned by a private agent must remain private");
+        }
+      }
+    }
     const updated = await this.store.updateAsset(assetId, patch);
     if (!updated) throw new MetadataError("asset_not_found", `asset not found: ${assetId}`);
     return updated;
@@ -1263,7 +1302,7 @@ export class MetadataService {
     filter?: AssetFilter,
   ): Promise<PaginatedResult<AssetEntity>> {
     const page = await this.store.listAssetsByTeam(teamId, pagination, filter);
-    const items = page.items;
+    const items = await Promise.all(page.items.map(asset => this.enforceSkillPrivacy(asset)));
     return formatListResult({ items, total: page.total }, pagination);
   }
 
@@ -1309,7 +1348,9 @@ export class MetadataService {
     const limit = 100;
     while (true) {
       const page = await this.store.listAssetsByTeam(team_id, { limit, offset }, filter);
-      for (const asset of page.items) {
+      for (const row of page.items) {
+        const asset = await this.enforceSkillPrivacy(row);
+        if (filter.visibility && filter.visibility !== asset.visibility) continue;
         if (asset.owner_user_id === ctx.userId) {
           result.push(asset);
           continue;
@@ -1335,8 +1376,25 @@ export class MetadataService {
   async listAgentFixedAssets(
     agentId: string,
     pagination: PaginationParams = DEFAULT_PAGINATION,
+    caller?: V3AuthContext,
+    assetTypes?: AssetType[],
   ): Promise<PaginatedResult<FixedAssetBindingEntity>> {
-    const page = await this.store.listAgentFixedAssets(agentId, pagination);
+    if (caller && !isInstanceAdminCtx(caller)) {
+      const visible: FixedAssetBindingEntity[] = [];
+      for (let offset = 0; ; offset += 100) {
+        const page = await this.store.listAgentFixedAssets(agentId, { offset, limit: 100 }, { assetTypes });
+        for (const binding of page.items) {
+          if (binding.asset_type === "skill") {
+            const asset = await this.getAssetById(binding.asset_id);
+            if (!asset || (asset.visibility === "private" && asset.owner_user_id !== caller.userId)) continue;
+          }
+          visible.push(binding);
+        }
+        if (!page.items.length || offset + page.items.length >= page.total) break;
+      }
+      return paginateArray(visible, pagination);
+    }
+    const page = await this.store.listAgentFixedAssets(agentId, pagination, { assetTypes });
     return formatListResult(page, pagination);
   }
 
@@ -1494,7 +1552,7 @@ export class MetadataService {
           name: `Memory of ${agent.name}`,
           owner_user_id: agent.owner_user_id,
           source_type: "auto",
-          visibility: chatMemoryVisibilityFor(agent),
+          visibility: agentAssetVisibilityFor(agent),
           status: "active",
         });
       } catch (err) {
@@ -1590,10 +1648,6 @@ export class MetadataService {
 
     // 3. Idempotent createAsset
     //
-    // Default visibility = "team" (team-first):
-    //   - A newly created skill is readable by every team member so Agents/skills stay shareable by default.
-    //   - Owners can still switch to "private" on the Skills page (asset/update visibility=private).
-    //   - For restricted sharing use acl/grant + visibility=restricted.
     let asset = await this.getAssetById(assetId);
     if (!asset) {
       try {
@@ -1604,7 +1658,8 @@ export class MetadataService {
           name: params.name,
           owner_user_id: agent.owner_user_id,
           source_type: "extracted",
-          visibility: "team",
+          source_ref: agent.agent_id,
+          visibility: agentAssetVisibilityFor(agent),
           status: "active",
         });
       } catch (err) {
@@ -1642,6 +1697,7 @@ export class MetadataService {
 
   async listAgentFixedAssetsWithDetail(
     params: ListWithDetailParams,
+    caller?: V3AuthContext,
   ): Promise<AgentFixedAssetDetailResult> {
     const agent = await this.getAgentById(params.agent_id);
     if (!agent) throw new MetadataError("agent_not_found", `agent not found: ${params.agent_id}`);
@@ -1650,7 +1706,7 @@ export class MetadataService {
     const assetTypes = params.asset_types && params.asset_types.length > 0
       ? params.asset_types
       : undefined;
-    const bindingPage = await this.store.listAgentFixedAssets(params.agent_id, pagination, { assetTypes });
+    const bindingPage = await this.listAgentFixedAssets(params.agent_id, pagination, caller, assetTypes);
     const items: AgentAssetView[] = [];
 
     for (const b of bindingPage.items) {
@@ -1948,7 +2004,8 @@ export class MetadataService {
           { limit, offset },
           { asset_type: params.asset_type },
         );
-        for (const asset of page.items) {
+        for (const row of page.items) {
+          const asset = await this.enforceSkillPrivacy(row);
           if (seen.has(asset.asset_id)) continue;
           if (FILTERED_STATUSES.includes(asset.status)) continue;
           // visibility allowlist filtering (excluded before the permission decision, saving checkAssetPermission overhead)
@@ -2040,6 +2097,7 @@ export class MetadataService {
   async assertCallerCanReadAgent(ctx: V3AuthContext, agent: AgentEntity): Promise<void> {
     const callerId = this.requireCallerId(ctx);
     if (isInstanceAdminCtx(ctx) || agent.owner_user_id === callerId) return;
+    if (agent.visibility === "private") throw new MetadataError("permission_denied", "Private agent");
     const home = await this.store.getTeamMember(agent.team_id, callerId);
     if (home?.status === "active") return;
     let offset = 0;

@@ -70,6 +70,7 @@ const TAG = "[skill-handlers]";
 // ═════════════════════════════════════════════════════════════════════
 
 export interface SkillRouterDeps {
+  requestIsolation?: { userId: string };
   getSkillCore: () => SkillCore | undefined;
   /** Optional. Extractor instance (driven internally by the worker). */
   getSkillExtractor?: () => SkillExtractor | undefined;
@@ -193,6 +194,22 @@ function formatZodErr(err: ZodError): string {
  * SQLite), so after writing to the per-instance store, reads queried an empty SQLite. Now the read/write paths are aligned on the same
  * store resolution logic.
  */
+async function visibleSkill(
+  id: string, data: { user_id?: string; team_id?: string }, auth: V2AuthContext,
+  deps: SkillRouterDeps, core: SkillCore,
+): Promise<boolean> {
+  if (!deps.getMetadataService) return true;
+  const meta = await deps.getMetadataService(auth.serviceId);
+  const viewer = deps.requestIsolation?.userId || data.user_id;
+  const asset = await meta.getAssetById(id);
+  if (asset) return asset.visibility !== "private" || asset.owner_user_id === viewer;
+  // During registration or read repair the skill can precede its metadata.
+  const origin = await core.getOwnerAgentId(id, data.team_id);
+  if (!origin) return true;
+  const agent = await meta.getAgentById(origin);
+  return !!agent && (agent.visibility !== "private" || agent.owner_user_id === viewer);
+}
+
 async function precheck<T>(
   schema: { safeParse(b: unknown): { success: true; data: T } | { success: false; error: ZodError } },
   body: unknown,
@@ -210,6 +227,10 @@ async function precheck<T>(
   if (!core) return { ok: false, envelope: errorEnvelope(404, "Skill module not enabled", requestId) };
   const parsed = schema.safeParse(body);
   if (!parsed.success) return { ok: false, envelope: errorEnvelope(40001, formatZodErr(parsed.error), requestId) };
+  const data = parsed.data as { skill_id?: string; user_id?: string; team_id?: string };
+  if (data.skill_id && !await visibleSkill(data.skill_id, data, auth, deps, core)) {
+    return { ok: false, envelope: errorEnvelope(40401, "SKILL_NOT_FOUND", requestId) };
+  }
   return { ok: true, core, data: parsed.data };
 }
 
@@ -217,25 +238,7 @@ async function precheck<T>(
  * Precheck for the write path: exactly the same logic as precheck, just with a name that expresses the "write semantics" more clearly.
  * Kept to maintain consistency of existing handler naming; the two could be merged, but backward compatibility is preserved for now.
  */
-async function precheckWrite<T>(
-  schema: { safeParse(b: unknown): { success: true; data: T } | { success: false; error: ZodError } },
-  body: unknown,
-  auth: V2AuthContext,
-  deps: SkillRouterDeps,
-  requestId: string,
-): Promise<{ ok: true; core: SkillCore; data: T } | { ok: false; envelope: ApiResponseEnvelope }> {
-  let core: SkillCore | undefined;
-  if (deps.resolveSkillCore) {
-    core = await deps.resolveSkillCore(auth.serviceId);
-  }
-  if (!core) {
-    core = deps.getSkillCore();
-  }
-  if (!core) return { ok: false, envelope: errorEnvelope(404, "Skill module not enabled", requestId) };
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) return { ok: false, envelope: errorEnvelope(40001, formatZodErr(parsed.error), requestId) };
-  return { ok: true, core, data: parsed.data };
-}
+const precheckWrite = precheck;
 
 // Shape a Skill row into SkillSummary form (without content; manifest is added when used as detail)
 // Fields aligned with design doc section 3.4 SkillSummary.
@@ -454,7 +457,7 @@ export async function handleGetByName(body: unknown, _auth: V2AuthContext, reque
       pagination: { limit: 10 },
     });
     const hit = listed.items.find((s) => s.name === pre.data.skill_name);
-    if (!hit) {
+    if (!hit || !await visibleSkill(hit.skill_id, pre.data, _auth, deps, pre.core)) {
       obsLogger.info("skill.handleGetByName.done", {
         req_id: requestId, code: 40401, dur_ms: Date.now() - t0,
         team_id: pre.data.team_id, agent_id: pre.data.agent_id, skill_name: pre.data.skill_name,
@@ -535,7 +538,19 @@ export async function handleList(body: unknown, _auth: V2AuthContext, requestId:
     // only for the admin console's "recycle bin" view. When status is not passed, only active is returned by default (see the
     // defaults in SqliteSkillStore.listSkills / MongoSkillStore.listSkills).
     // Ordinary business callers **should not** explicitly request archived -- it is already invisible to read/write APIs.
-    const r = await pre.core.list(pre.data);
+    // Apply pagination after filtering so private rows cannot leak via totals or skip visible rows.
+    const r = { items: [] as Skill[], total: 0 };
+    const { offset = 0, limit = 50 } = pre.data.pagination ?? {};
+    for (let start = 0; ; start += 100) {
+      const page = await pre.core.list({ ...pre.data, pagination: { offset: start, limit: 100 } });
+      const allowed = await Promise.all(page.items.map(s => visibleSkill(s.skill_id, pre.data, _auth, deps, pre.core)));
+      page.items.forEach((skill, i) => {
+        if (!allowed[i]) return;
+        if (r.total >= offset && r.items.length < limit) r.items.push(skill);
+        r.total++;
+      });
+      if (!page.items.length || start + page.items.length >= page.total) break;
+    }
     obsLogger.info("skill.handleList.done", { req_id: requestId, code: 0, dur_ms: Date.now() - t0, items: r.items.length, total: r.total });
     return successEnvelope({ items: r.items.map(toSummary), total: r.total }, requestId);
   } catch (e) { obsLogger.error("skill.handleList.done", { req_id: requestId, dur_ms: Date.now() - t0 }, e instanceof Error ? e : undefined); return mapCoreError(e, requestId); }
@@ -553,7 +568,8 @@ export async function handleSearch(body: unknown, _auth: V2AuthContext, requestI
       ? { ...data, agent_id: undefined }
       : data;
     const hits = await pre.core.search(searchInput);
-    const items = hits.map((h) => ({
+    const allowed = await Promise.all(hits.map(h => visibleSkill(h.skill.skill_id, pre.data, _auth, deps, pre.core)));
+    const items = hits.filter((_, i) => allowed[i]).map((h) => ({
       ...toSummary(h.skill),
       score: h.score,
       // The FTS5 snippet may be empty (content too short); fall back to description.
@@ -716,6 +732,9 @@ export async function handleListing(body: unknown, _auth: V2AuthContext, request
       }));
       mode = items.length < topK ? "full" : "search";
     }
+
+    const allowed = await Promise.all(items.map(s => visibleSkill(s.skill_id, pre.data, _auth, deps, pre.core)));
+    items = items.filter((_, i) => allowed[i]);
 
     // Render the listing; truncate by char_budget (keep the head + an explicit truncation marker).
     // Default id mode: each line is the structured `- id=<skill_id>, name=<name>, desc=<description>`,

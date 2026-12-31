@@ -986,8 +986,8 @@ export const heIL = {
   'createAgent.visibility': 'מי יכול לראות את ה-Agent',
   'createAgent.visibility.team': 'הצוות',
   'createAgent.visibility.private': 'רק אני',
-  'createAgent.visibility.team.hint': 'כל חברי הצוות רואים את ה-Agent ואת מה שהוא לומד (הזיכרון ותוצרי המשימות שלו).',
-  'createAgent.visibility.private.hint': 'רק אתה (ומנהלי הפלטפורמה) רואים את ה-Agent ואת הזיכרון שלו.',
+  'createAgent.visibility.team.hint': 'הצוות יכול לראות את ה-Agent, את הזיכרון שלו, את תוצרי המשימות ואת המיומנויות החדשות שלו. מיומנויות פרטיות קיימות יישארו פרטיות.',
+  'createAgent.visibility.private.hint': 'רק אתה ומנהלי הפלטפורמה יכולים לראות את ה-Agent ואת הזיכרון שלו. המיומנויות שהוא לומד נשארות פרטיות.',
 
   // ===== AgentEditDialog =====
   'agentEdit.caption': 'פרטי Agent',

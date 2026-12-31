@@ -475,6 +475,10 @@ export class SkillCore {
     return row;
   }
 
+  async getOwnerAgentId(id: string, team?: string) {
+    return (await this.store.getHeadIncludingArchived(id, team))?.owner_agent_id;
+  }
+
   async list(input: ListInput): Promise<{ items: Skill[]; total: number }> {
     const opts: ListSkillsOptions = {
       team_id: input.team_id,

@@ -987,8 +987,8 @@ export const enUS = {
   'createAgent.visibility': 'Who can see this agent',
   'createAgent.visibility.team': 'Team',
   'createAgent.visibility.private': 'Only me',
-  'createAgent.visibility.team.hint': 'Everyone in the team sees the agent and what it learns (its memory and task outputs).',
-  'createAgent.visibility.private.hint': 'Only you (and platform admins) see the agent and its memory.',
+  'createAgent.visibility.team.hint': 'The team can see this agent, its memory, task outputs and new skills. Existing private skills stay private.',
+  'createAgent.visibility.private.hint': 'Only you and platform admins can see this agent and its memory. Skills it learns stay private.',
 
   // ===== AgentEditDialog =====
   'agentEdit.caption': 'Agent Details',
