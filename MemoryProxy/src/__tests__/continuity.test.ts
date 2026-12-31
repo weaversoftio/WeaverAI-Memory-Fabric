@@ -2,7 +2,7 @@ import { buildSessionContextBlockWithToggles } from "../session/context-injector
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "../config.js";
 import { getSessionStore, __resetSessionStoreForTests } from "../session/store.js";
-import { parseCommandFromText, executeMemCommand } from "../mem-command/index.js";
+import { parseMemCommand, parseCommandFromText, executeMemCommand } from "../mem-command/index.js";
 import { extractEvidence } from "../mem-command/evidence.js";
 import { recordUsage } from "../injection/usage.js";
 import { MemoryStorage } from "../storage/memory-storage.js";
@@ -117,4 +117,15 @@ it("uses model-selected source lines only and filters sensitive and unrelated ro
     expect(notes).toEqual({progress:"Fixed second [L0 1]"});
     expect(request.mock.calls[0][1]?.body).not.toMatch(/hidden|unrelated/);
   } finally { request.mockRestore(); }
+});
+it("ignores an empty Claude system suffix without replaying commands from previous turns", () => {
+  const command = { role:"user", content:[{type:"text",text:"mem:switch-task B"}] };
+  const suffix = { role:"system", content:[] };
+  const messages = [command,suffix];
+  expect(parseMemCommand({messages},"claude-code")).toMatchObject({command:"switch-task",args:"B"});
+  expect(parseMemCommand({messages},"codebuddy")).toBeNull();
+  for (const middle of [{role:"assistant",content:"done"},{role:"system",content:"instruction"},
+    {role:"user",content:[{type:"tool_result",content:"result"}]}]) {
+    expect(parseMemCommand({messages:[command,middle,suffix]},"claude-code")).toBeNull();
+  }
 });

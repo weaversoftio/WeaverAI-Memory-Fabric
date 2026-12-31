@@ -76,7 +76,17 @@ export function parseMemCommand(
   if (options?.checkFirst) {
     targetMsg = messages.find((m: any) => m && m.role === "user");
   } else {
-    targetMsg = messages[messages.length - 1];
+    let last = messages.length - 1;
+    // Claude Code 2.1.299 can append an empty system envelope. Never walk
+    // past an assistant reply, tool result or actual system instruction.
+    if (agentSource === "claude-code") {
+      while (last > 0 && messages[last]?.role === "system") {
+        const content = messages[last].content;
+        if (content !== "" && !(Array.isArray(content) && !content.length)) break;
+        last--;
+      }
+    }
+    targetMsg = messages[last];
   }
   if (!targetMsg || targetMsg.role !== "user") return null;
   const lastMsg = targetMsg;
