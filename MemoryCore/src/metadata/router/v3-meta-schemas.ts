@@ -250,6 +250,10 @@ export const taskCreateSchema = z.object({
   metadata_json: z.string().optional(),
   linked_agents: z.array(linkedAgent).optional(),
 });
+export const checkpointSchema = z.object({
+  task_id: nonEmpty, team_id: nonEmpty, kind: z.enum(["checkpoint","handoff"]),
+  write: z.object({ revision:z.number().int().nonnegative(), payload:z.string().min(1).max(65536) }).optional(),
+}).strict();
 export const taskGetSchema = z.object({ task_id: nonEmpty });
 export const taskUpdateSchema = z.object({
   task_id: nonEmpty,
@@ -529,6 +533,7 @@ export const V3_SCHEMAS = {
   "/v3/meta/agent-share/revoke": agentShareRevokeSchema,
   "/v3/meta/agent-share/list": agentShareListSchema,
   "/v3/meta/task/create": taskCreateSchema,
+  "/v3/meta/task/checkpoint": checkpointSchema,
   "/v3/meta/task/get": taskGetSchema,
   "/v3/meta/task/update": taskUpdateSchema,
   "/v3/meta/task/delete": taskDeleteSchema,

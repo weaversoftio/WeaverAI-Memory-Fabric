@@ -758,7 +758,7 @@ export async function handleCodexEndpoint(
             stream: isStream,
             requestId: `mem-cmd-${Date.now()}`,
           });
-          console.log(`[codex] mem-command cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`);
+          console.log(`[codex] mem-command cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`);
           return errResponse;
         }
         pipe.info("CODEX_MEM_CMD", `mem command intercepted: ${memCmd.command}`);
@@ -783,6 +783,7 @@ export async function handleCodexEndpoint(
           // The codex main path goes through the OpenAI Responses API
           upstreamProtocol: "responses",
         });
+        if (memResult.data?.controlOnly) return memResult.response;
 
         // -- L0 write (synchronous await, aligned with the CC/CB mem command path) --
         //   The mem command is the only chance to persist in this turn; it cannot be fire-and-forget (trackWrite),
@@ -845,7 +846,7 @@ export async function handleCodexEndpoint(
           traceOutput: memResult.messageText,
         });
 
-        console.log(`[codex] mem-command cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`);
+        console.log(`[codex] mem-command cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`);
         return memResult.response;
       }
     }

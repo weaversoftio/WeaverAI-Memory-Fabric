@@ -35,7 +35,8 @@ export interface ParsedMemCommand {
  * `Unknown command mem:xxx, type mem:help to see the list`, a safety net for user typos.
  */
 const MEM_COMMANDS_ARGS: Record<string, boolean> = {
-  help: false,
+  help: false, tasks: false, status: false, context: false,
+  "switch-task": true, handoff: true, resume: true, "complete-task": true,
   sync: false,
   "create-skill": true,
   // task command family: args semantics aligned with create-skill - used as extra hints (reason)

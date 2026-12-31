@@ -1797,6 +1797,13 @@ export const heIL = {
   'memory.scope.clear': 'ניקוי מסננים',
   'memory.scope.shared': 'הסינון חל על שיחות ועובדות (L0/L1). תרחישים ופרופילים (L2/L3) משותפים למשימות.',
   'memory.scope.failed': 'טעינת המשימות נכשלה.',
+  'guide.mem.cmd.tasks.desc': 'הצגת משימות פעילות ומספרי בחירה לחמש דקות.',
+  'guide.mem.cmd.status.desc': 'הצגת הצוות, הסוכן ופרטי המשימה הנוכחית.',
+  'guide.mem.cmd.switch-task.desc': 'החלפת משימה עם אותו סוכן. אחרי mem:tasks הריצו mem:switch-task 2 או השתמשו במזהה. השיחה הקודמת נשארת.',
+  'guide.mem.cmd.handoff.desc': 'הוסיפו הערת התקדמות או JSON לשמירת סיכום פרטי. ללא ארגומנטים נשמרת התקדמות מדווחת מהודעות המשימה.',
+  'guide.mem.cmd.resume.desc': 'השתמשו בפקודה mem:resume id:TASK_ID לטעינת פרטי המשימה וההערות הפרטיות מ-Core.',
+  'guide.mem.cmd.complete-task.desc': 'יוצרי המשימה יכולים לסיים אותה באמצעות המזהה שלה.',
+  'guide.mem.cmd.context.desc': 'הצגת גדלי התוכן שהופק בריצה האחרונה ואומדן טוקנים.',
   'guide.mem.cmd.sessionReset.desc': 'אפשר להחליף משימה בלי לצאת מ-Claude Code. בחרו שוב סוכן ומשימה. ההודעות הקודמות נשארות בשיחה.',
   'guide.mem.cmd.sync.desc':
     'רענון כל הזרקות הנכסים של הסשן (Skill / זיכרון / ידע / תיאורי משימה ו-Agent).',

@@ -1,3 +1,4 @@
+import { recordUsage } from "./injection/usage.js";
 import { tracedFetch } from "./session/model-trace.js";
 /**
  * Anthropic Messages API handler.
@@ -748,6 +749,7 @@ export async function handleAnthropicMessages(
   // ── Session Init (before injection pipeline) ─────────────────────────────
   let sessionInfo: Record<string, unknown> | null | undefined;
   let assetCapabilities: import("./injection/types.js").AssetCapabilityFlags | undefined;
+  let sessionBlockSize = 0;
   let injectedSkipped = !conversationId;
   let sessionJustRegistered = false;
   let _resetFlowResult: { agentName: string; agentIdShort: string; teamName?: string; teamId: string; taskName?: string | null; bypassed?: boolean } | null = null;
@@ -965,6 +967,7 @@ export async function handleAnthropicMessages(
       // hands the pre-built block back through `systemAppend` and we merge it
       // here with the same append helper used by the direct-inject path.
       if (initResult.systemAppend) {
+        sessionBlockSize = initResult.systemAppend.length;
         const { appendBlockToAnthropicSystem } = await import("./session/context-injector.js");
         body = { ...body, system: appendBlockToAnthropicSystem(body.system, initResult.systemAppend) };
       }
@@ -1075,7 +1078,7 @@ export async function handleAnthropicMessages(
           requestId: `mem-cmd-${Date.now()}`,
           thinking: thinkingEnabled,
         });
-        console.log(`[mem-command] cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`);
+        console.log(`[mem-command] cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`);
         return errResponse;
       }
       // Detect whether the request enables extended thinking (Anthropic protocol)
@@ -1103,6 +1106,7 @@ export async function handleAnthropicMessages(
         // The Claude Code main path goes through the Anthropic Messages API
         upstreamProtocol: "anthropic",
       });
+      if (memResult.data?.controlOnly) return memResult.response;
 
       // Step 20: L0 write - keep the conversation timeline complete.
       //   Synchronous await guarantees L0 is persisted before returning, avoiding loss when the response returns first and the process exits before flushing.
@@ -1154,7 +1158,7 @@ export async function handleAnthropicMessages(
       }
 
       // Step 18: observability
-      console.log(`[mem-command] cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`);
+      console.log(`[mem-command] cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`);
 
       // Step 17: Langfuse - report the mem-command as a generation observation.
       //   mem command interception happens before the Langfuse context is built (lf is only declared at L1088), so here
@@ -1205,6 +1209,9 @@ export async function handleAnthropicMessages(
   //   - FORK: goes through the pipeline but readOnly=true (on a miss, no self-heal write to the cache, to avoid breaking the main conversation's cache)
   //   - MAIN: goes through the full pipeline (including self-heal)
   const skipInjection = requestKind === "sidequery";
+  if (sessionInfo && !injectedSkipped && requestKind === "main") {
+    recordUsage(sessionInfo, new Map([["Agent and task context", sessionBlockSize]]), ["No hook results recorded for this request."]);
+  }
   if (!injectedSkipped && !skipInjection && config.injection?.enabled && config.injection.injectors.length > 0) {
     try {
       console.log(`[injection-debug] entering injection pipeline session=${sessionKey} turnSeq=${countHumanTurns(messages, "anthropic")} injectors=${config.injection.injectors} kind=${requestKind}`);
@@ -1225,7 +1232,7 @@ export async function handleAnthropicMessages(
         // Pass through the original request path - AssetReflectionInjector uses it to detect the `/analyse` marker.
         // Other injectors do not depend on this field.
         requestPath: c.req.path,
-        custom: sessionInfo ? { session: sessionInfo, userKey: callerUserKey ?? undefined, assetCapabilities } : undefined,
+        custom: sessionInfo ? { session: sessionInfo, userKey: callerUserKey ?? undefined, assetCapabilities, sessionBlockSize } : undefined,
         readOnly: requestKind === "fork",
       });
       body = injectedBody;

@@ -216,6 +216,7 @@ export class MongoMetadataStore implements IMetadataStore {
     await this.ensureIndex("meta_tasks", { team_id: 1, status: 1, created_at: -1 });
     await this.ensureIndex("meta_tasks", { creator_user_id: 1, status: 1, created_at: -1 });
 
+    await this.ensureIndex("meta_checkpoints", { team_id: 1, user_id: 1, task_id: 1, kind: 1 }, { unique: true });
     // ── meta_task_agents ──
     await this.ensureIndex("meta_task_agents", { task_id: 1, agent_id: 1 }, { unique: true });
     await this.ensureIndex("meta_task_agents", { task_id: 1, status: 1, created_at: -1 });
@@ -488,6 +489,7 @@ export class MongoMetadataStore implements IMetadataStore {
   async deleteUsers(userIds: string[]): Promise<BatchDeleteResult> {
     const result = await this.batchDelete("meta_users", "user_id", userIds);
     if (result.deleted_ids.length > 0) {
+      await this.col("meta_checkpoints").deleteMany({ user_id: { $in: result.deleted_ids } });
       await this.col("meta_user_keys").deleteMany({ user_id: { $in: result.deleted_ids } } as Document);
       await this.col("meta_team_members").deleteMany({ user_id: { $in: result.deleted_ids } } as Document);
       await this.col("meta_asset_acl").deleteMany({ subject_type: "user", subject_id: { $in: result.deleted_ids } } as Document);
@@ -687,6 +689,7 @@ export class MongoMetadataStore implements IMetadataStore {
   async deleteTeams(teamIds: string[]): Promise<BatchDeleteResult> {
     const result = await this.batchDelete("meta_teams", "team_id", teamIds);
     if (result.deleted_ids.length > 0) {
+      await this.col("meta_checkpoints").deleteMany({ team_id: { $in: result.deleted_ids } });
       await this.col("meta_team_members").deleteMany({ team_id: { $in: result.deleted_ids } } as Document);
       await this.col("meta_agent_team_shares").deleteMany({
         $or: [
@@ -945,6 +948,22 @@ export class MongoMetadataStore implements IMetadataStore {
     throw new Error("PK collision after max retries");
   }
 
+  async readCheckpoint(team: string, user: string, task: string, kind: string) {
+    const row = await this.col("meta_checkpoints").findOne({team_id:team,user_id:user,task_id:task,kind});
+    return row ? {revision:Number(row.revision),payload:String(row.payload)} : null;
+  }
+
+  async writeCheckpoint(team: string, user: string, task: string, kind: string, revision: number, payload: string) {
+    const key = {team_id:team,user_id:user,task_id:task,kind};
+    const collection = this.col("meta_checkpoints");
+    if (!revision) {
+      try { await collection.insertOne({...key,revision:1,payload}); return true; }
+      catch (e) { if ((e as {code?:number}).code === 11000) return false; throw e; }
+    }
+    const result = await collection.updateOne({...key,revision}, { $inc:{revision:1}, $set:{payload} });
+    return result.modifiedCount === 1;
+  }
+
   async getTaskById(taskId: string): Promise<TaskEntity | null> {
     return this.col<TaskEntity>("meta_tasks").findOne({ task_id: taskId } as Document, PROJECT_NO_ID) as Promise<TaskEntity | null>;
   }
@@ -957,6 +976,7 @@ export class MongoMetadataStore implements IMetadataStore {
   async deleteTasks(taskIds: string[]): Promise<BatchDeleteResult> {
     const result = await this.batchDelete("meta_tasks", "task_id", taskIds);
     if (result.deleted_ids.length > 0) {
+      await this.col("meta_checkpoints").deleteMany({ task_id: { $in: result.deleted_ids } });
       await this.col("meta_task_agents").deleteMany({ task_id: { $in: result.deleted_ids } } as Document);
     }
     return result;

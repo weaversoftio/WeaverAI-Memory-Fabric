@@ -54,6 +54,13 @@ export const MEM_COMMANDS: MemCommand[] = [
     command: 'mem:help',
     descKey: 'guide.mem.cmd.help.desc',
   },
+  { id: 'tasks', group: 'task', command: 'mem:tasks', descKey: 'guide.mem.cmd.tasks.desc' },
+  { id: 'status', group: 'task', command: 'mem:status', descKey: 'guide.mem.cmd.status.desc' },
+  { id: 'switch-task', group: 'task', command: 'mem:switch-task', descKey: 'guide.mem.cmd.switch-task.desc' },
+  { id: 'handoff', group: 'task', command: 'mem:handoff', descKey: 'guide.mem.cmd.handoff.desc' },
+  { id: 'resume', group: 'task', command: 'mem:resume', descKey: 'guide.mem.cmd.resume.desc' },
+  { id: 'complete-task', group: 'task', command: 'mem:complete-task', descKey: 'guide.mem.cmd.complete-task.desc' },
+  { id: 'context', group: 'task', command: 'mem:context', descKey: 'guide.mem.cmd.context.desc' },
   {
     id: 'session-reset',
     group: 'session',

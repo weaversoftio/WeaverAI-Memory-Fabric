@@ -27,7 +27,9 @@ export { getHelpText } from "./commands/help.js";
 export { extractSimpleMessages, truncateArgs } from "./utils.js";
 
 /** List of known commands */
+import { controls, runControl } from "./continuity.js";
 const KNOWN_COMMANDS = new Set([
+  ...controls,
   "sync",
   "create-skill",
   "create-task",
@@ -49,6 +51,7 @@ export async function executeMemCommand(
 ): Promise<MemCommandResult> {
   const requestId = `mem-cmd-${Date.now()}`;
 
+  if (controls.includes(cmd.command)) return runControl(cmd, ctx);
   // Unknown command
   if (!KNOWN_COMMANDS.has(cmd.command)) {
     const text = `❌ Unknown command: \`mem:${cmd.command}\`. Type \`mem:help\` to see the available commands.`;

@@ -1291,7 +1291,7 @@ export async function handleWorkbuddyEndpoint(
             requestId: `mem-cmd-${Date.now()}`,
           });
           console.log(
-            `[workbuddy] mem-command cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`,
+            `[workbuddy] mem-command cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`,
           );
           return errResponse;
         }
@@ -1321,6 +1321,7 @@ export async function handleWorkbuddyEndpoint(
           // (that is only used to render the response SSE skeleton).
           upstreamProtocol: "openai",
         });
+        if (memResult.data?.controlOnly) return memResult.response;
 
         // ── WAMF L0 write + Skill extraction (fire-and-forget) ──
         // Aligned with codexHandler's post-mem-command archive logic: the command execution result does not block the response,
@@ -1379,7 +1380,7 @@ export async function handleWorkbuddyEndpoint(
         }
 
         console.log(
-          `[workbuddy] mem-command cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`,
+          `[workbuddy] mem-command cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`,
         );
         return memResult.response;
       }

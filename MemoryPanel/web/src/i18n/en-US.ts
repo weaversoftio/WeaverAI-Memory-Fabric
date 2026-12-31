@@ -1798,6 +1798,13 @@ export const enUS = {
   'memory.scope.clear': 'Clear filters',
   'memory.scope.shared': 'Filters apply to conversations and facts (L0/L1). Scenes and profiles (L2/L3) are shared across tasks.',
   'memory.scope.failed': 'Could not load tasks.',
+  'guide.mem.cmd.tasks.desc': 'List running tasks and their numbers for the next five minutes.',
+  'guide.mem.cmd.status.desc': 'Show the current team, agent and live task details.',
+  'guide.mem.cmd.switch-task.desc': 'Keep your agent. Run mem:switch-task 2 after mem:tasks, or use a task ID. Claude retains earlier dialogue.',
+  'guide.mem.cmd.handoff.desc': 'Append a progress note or JSON to save a private handoff. Without arguments, save reported progress from task messages.',
+  'guide.mem.cmd.resume.desc': 'Use mem:resume id:TASK_ID to load your latest checkpoint and private notes from Core.',
+  'guide.mem.cmd.complete-task.desc': 'Creators can complete the active task by supplying its ID.',
+  'guide.mem.cmd.context.desc': 'Inspect the last hook payload sizes and rough token estimate.',
   'guide.mem.cmd.sessionReset.desc': 'Switch tasks without exiting Claude Code. Reselect your Agent and Task. Earlier dialogue remains in Claude.',
   'guide.mem.cmd.sync.desc':
     'Refresh all asset injections for this session (Skill / memory / Knowledge / Task & Agent descriptions).',

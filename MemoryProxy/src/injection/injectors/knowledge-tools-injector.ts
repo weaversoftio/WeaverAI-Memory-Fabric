@@ -363,6 +363,7 @@ export class KnowledgeToolsInjector implements InjectionHook {
         content,
         metadata: {
           source: this.id,
+          knowledgeIds: resources.map(r => r.knowledge_id),
           cacheKey: `knowledge-tools-injector:${scope}`,
         },
       }];

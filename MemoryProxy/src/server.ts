@@ -1,3 +1,5 @@
+import { getSessionStore } from "./session/store.js";
+import { timingSafeEqual } from "node:crypto";
 /** Hono app factory — registers all routes. */
 
 import { createIntegrationDiagnostics, sharedSessionsReady } from "./integration-diagnostics.js";
@@ -159,6 +161,26 @@ export function createApp(config: ProxyConfig): Hono {
 
   // Memory bridge: same pattern but reverse-proxies the wamf L0/L1/L2/L3 read-only endpoints.
   // Let the LLM use Bash to call <proxy>/memory-bridge/v3/atomic/search etc., with the proxy injecting identity.
+  // Resolve only the caller's active Claude binding. Never fall back to an agent-wide scope.
+  app.post("/v3/session/memory-scope", async (c) => {
+    const id = c.req.header("x-memory-session-id");
+    const key = c.req.header("x-memory-user-key");
+    const space = c.req.header("x-memory-service-id");
+    const store = getSessionStore();
+    const shared = process.env.WAMF_REQUIRE_SHARED_SESSIONS === "true";
+    const binding = shared && id && space ? await store.getBindingRepo()?.getBinding(space,id) : undefined;
+    const s = shared
+      ? binding?.outcome === "initialized" && binding.agentSource === "claude-code" && binding.agentId && binding.teamId &&
+        {session_id:id,space_id:space,user_key:binding.userKey,task_id:binding.taskId,team_id:binding.teamId,agent_id:binding.agentId}
+      : id && store.get("claude-code:" + id)?.sessionInfo;
+    if (!s || s.session_id !== id || !s.user_key || !key || !space || s.space_id !== space ||
+        !s.task_id || s.task_id === config.sessionInit?.defaultTaskId ||
+        Buffer.byteLength(key) !== Buffer.byteLength(s.user_key) ||
+        !timingSafeEqual(Buffer.from(key),Buffer.from(s.user_key))) return c.json({error:"No active binding"},403);
+    c.header("Cache-Control","no-store");
+    return c.json({agentId:s.agent_id,teamId:s.team_id,taskId:s.task_id,sessionId:id});
+  });
+
   const memoryBridgeHandler = createMemoryBridgeHandler(config);
   app.post("/memory-bridge/*", (c) => diagnostics.bridge("Memory", memoryBridgeHandler(c)));
 

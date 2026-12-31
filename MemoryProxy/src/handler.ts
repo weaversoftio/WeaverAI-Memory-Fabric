@@ -1209,7 +1209,7 @@ export async function handleChatCompletions(
           stream: isStream,
           requestId: `mem-cmd-${Date.now()}`,
         });
-        console.log(`[mem-command] cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`);
+        console.log(`[mem-command] cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} blocked: session not initialized`);
         return errResponse;
       }
       const memResult = await executeMemCommand(memCmd, {
@@ -1234,6 +1234,7 @@ export async function handleChatCompletions(
         upstreamProtocol: "openai",
         // The OpenAI protocol has no extended thinking concept, always false
       });
+      if (memResult.data?.controlOnly) return memResult.response;
 
       // L0 write - synchronous await guarantees persistence before returning (unlike the trackWrite/withL0Retry
       // fallback of the main conversation path; here the mem command is a "this once only" path and must wait explicitly).
@@ -1277,7 +1278,7 @@ export async function handleChatCompletions(
         }
       }
 
-      console.log(`[mem-command] cmd=${memCmd.command} args="${truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`);
+      console.log(`[mem-command] cmd=${memCmd.command} args="${memCmd.command === "handoff" ? "[redacted]" : truncateArgs(memCmd.args)}" session=${sessionKey} success=${memResult.success}`);
 
       // Langfuse: report the mem-command (symmetric with anthropicHandler).
       //   lf is only constructed at L955, so turnSeq -> traceId is derived inline here.

@@ -24,6 +24,24 @@ export const SERVER_VERSION = "0.4.0";
 const INSTRUCTIONS =
   "WeaverAI Memory Fabric: the team's shared long-term memory for this agent. Search it (memory_search) before answering questions about past decisions, conventions or project facts. When the user states a durable fact, decision or preference, save it with memory_add as one standalone sentence. Never save secrets or credentials.";
 
+async function binding(req: http.IncomingMessage, config: McpConfig, key: string | undefined,
+  request: typeof fetch) {
+  const id = header(req,"x-memory-session-id") ??
+    (config.sessionProxyUrl ? header(req,"x-claude-code-session-id") : undefined);
+  if (!id) return undefined;
+  if (!key || !config.sessionProxyUrl) throw Error("Missing binding configuration");
+  const response = await request(new URL("/v3/session/memory-scope",config.sessionProxyUrl), {
+    method:"POST", redirect:"error", signal:AbortSignal.timeout(config.timeoutMs),
+    headers:{"x-memory-session-id":id,"x-memory-user-key":key,
+      "x-memory-service-id":header(req,"x-memory-service-id") ?? config.serviceId},
+  });
+  if (!response.ok) throw Error("Session unavailable");
+  const value = await response.json() as {agentId:string;teamId:string;taskId:string;sessionId:string};
+  if (value.sessionId !== id || ![value.agentId,value.teamId,value.taskId].every(v => typeof v === "string" && v.length))
+    throw Error("Invalid binding");
+  return value;
+}
+
 function header(req: http.IncomingMessage, name: string): string | undefined {
   const v = req.headers[name.toLowerCase()];
   const s = Array.isArray(v) ? v[0] : v;
@@ -112,11 +130,16 @@ export function createHttpServer(config: McpConfig, fetchImpl?: typeof fetch): h
         timeoutMs: config.timeoutMs,
         fetchImpl,
       });
+      if (client === "claude-code" && config.claudeProxyCapture) return sendJson(res,200,safe);
+      let scope;
+      try { scope = await binding(req,config,userKey,fetchImpl ?? fetch); }
+      catch { return sendJson(res,200,client === "claude-code" ? {systemMessage:"Memory session unavailable. Capture skipped."} : safe); }
       const out = await handleHook(client, input, {
+        scope,
         claudeProxyCapture: config.claudeProxyCapture,
         hub,
         identityCacheMs: config.identityCacheMs,
-        defaultTarget: { agentId: header(req, "x-memory-agent-id"), teamId: header(req, "x-memory-team-id") },
+        defaultTarget: scope ?? { agentId: header(req, "x-memory-agent-id"), teamId: header(req, "x-memory-team-id") },
         projectRemote: header(req, "x-memory-project"),
         log: (m) => console.warn(m),
       });
@@ -157,10 +180,19 @@ export function createHttpServer(config: McpConfig, fetchImpl?: typeof fetch): h
       noKeyReason,
     });
     const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
+    let scope;
+    // Initialization and tool discovery may precede task selection.
+    const method = (body as {method?:string} | null)?.method;
+    try {
+      if (method !== "initialize" && method !== "notifications/initialized" && method !== "tools/list")
+        scope = await binding(req,config,userKey,fetchImpl ?? fetch);
+    }
+    catch { return sendJson(res,403,{error:"Memory session unavailable. Verify the active task."}); }
     registerChatMemoryTools(server, {
+      scope,
       hub,
       identityCacheMs: config.identityCacheMs,
-      defaultTarget: { agentId: header(req, "x-memory-agent-id"), teamId: header(req, "x-memory-team-id") },
+      defaultTarget: scope ?? { agentId: header(req, "x-memory-agent-id"), teamId: header(req, "x-memory-team-id") },
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {

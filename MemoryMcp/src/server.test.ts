@@ -91,7 +91,7 @@ const pipeFetch: typeof fetch = async (input, init) => {
 };
 
 async function start(fetchImpl: typeof fetch) {
-  server = createHttpServer({ port: 0, hubUrl: "http://hub.test", serviceId: "default", timeoutMs: 5000, identityCacheMs: 60000 }, fetchImpl);
+  server = createHttpServer({ port: 0, sessionProxyUrl:"http://proxy.test", hubUrl: "http://hub.test", serviceId: "default", timeoutMs: 5000, identityCacheMs: 60000 }, fetchImpl);
   if (pipe) {
     await new Promise<void>((r) => server.listen(pipe, r));
     baseUrl = "http://localhost";
@@ -187,6 +187,45 @@ describe("memory MCP server", () => {
     const result = await client.callTool({ name: "memory_search", arguments: { query: "staging" } });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("agt-2");
+    await client.close();
+  });
+
+  it("permits discovery before session selection but never broadens an invalid binding", async () => {
+    const hub = fakeHub([{team_id:"team-a",agent_id:"agt-1",name:"builder"}]);
+    await start(hub.fetchImpl);
+    const client = await connect({"x-memory-user-key":KEY,"x-claude-code-session-id":"missing"});
+    expect((await client.listTools()).tools.length).toBeGreaterThan(0);
+    await expect(client.callTool({name:"memory_search",arguments:{query:"port"}})).rejects.toThrow();
+    expect(hub.calls.some(c => c.path === "chat-memory/search")).toBe(false);
+    await client.close();
+  });
+
+  it("refreshes bound task on each request and refuses a different task", async () => {
+    const hub = fakeHub([{team_id:"team-a",agent_id:"agt-1",name:"builder"}]);
+    let taskId = "A";
+    await start(async (url,init) => String(url).startsWith("http://proxy.test/") ?
+      Response.json({taskId,teamId:"team-a",agentId:"agt-1",sessionId:"S"}) : hub.fetchImpl(url,init));
+    const client = await connect({"x-memory-user-key":KEY,"x-memory-session-id":"S"});
+    await client.callTool({name:"memory_search",arguments:{query:"port"}});
+    taskId = "B";
+    await client.callTool({name:"memory_add",arguments:{content:"Use a parser"}});
+    const bad = await client.callTool({name:"memory_search",arguments:{query:"port",task_id:"A"}});
+    expect(bad.isError).toBe(true);
+    expect(hub.calls.filter(c => c.path === "chat-memory/search").map(c => c.body.task_id)).toEqual(["A"]);
+    expect(hub.calls.find(c => c.path === "chat-memory/layer-add")?.body).toMatchObject({task_id:"B",session_id:"S"});
+    await client.close();
+  });
+
+  it("passes explicit task and session scope to both memory reads", async () => {
+    const hub = fakeHub([{ team_id: "team-a", agent_id: "agt-1", name: "builder" }]);
+    await start(hub.fetchImpl);
+    const client = await connect({ "x-memory-user-key": KEY });
+    const scope = { task_id: "A", filter_session_id: "S" };
+    await client.callTool({ name: "memory_search", arguments: { query: "port", ...scope } });
+    await client.callTool({ name: "memory_list", arguments: { layer: "L0", ...scope } });
+    for (const path of ["chat-memory/search", "chat-memory/layer"]) {
+      expect(hub.calls.find(c => c.path === path)?.body).toMatchObject(scope);
+    }
     await client.close();
   });
 

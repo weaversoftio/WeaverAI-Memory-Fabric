@@ -1,3 +1,4 @@
+import { cacheSession, recordUsage } from "./usage.js";
 /**
  * InjectionPipeline: coordinates the full injection flow.
  *
@@ -128,10 +129,15 @@ export class InjectionPipeline {
       }
 
       // 3. Execute hooks at each injection point
-      const hookResults: HookResult[] = await this.executeHooks(ctx);
+      const sizes = new Map<string, number>();
+      const contextSize = metadata.custom?.sessionBlockSize;
+      if (typeof contextSize === "number") sizes.set("Agent and task context",contextSize);
+      const details: string[] = [];
+      const hookResults: HookResult[] = await this.executeHooks(ctx, sizes, details);
 
       // 4. Serialize → modified body
       const result = adapter.serialize(ctx);
+      if (!metadata.readOnly && metadata.custom?.session) recordUsage(metadata.custom.session as Record<string, unknown>, sizes, [...details, ...hookResults.map(r => r.hookId + " — " + r.blockCount + " blocks, " + r.durationMs + " ms" + (r.error ? " (failed)" : ""))]);
 
       // ── Observer: pipeline end ──────────────────────────────────────────
       const durationMs = Date.now() - pipelineStartMs;
@@ -161,7 +167,7 @@ export class InjectionPipeline {
    * `sessionId` in metadata, every hook falls back to `"none"` behavior to
    * preserve legacy semantics.
    */
-  private async executeHooks(ctx: AgentContext): Promise<HookResult[]> {
+  private async executeHooks(ctx: AgentContext, sizes: Map<string, number>, details: string[]): Promise<HookResult[]> {
     const executionOrder: InjectionPoint[] = [
       "system.prefix",
       "system.before_tools",
@@ -198,20 +204,13 @@ export class InjectionPipeline {
           const durationMs = Date.now() - hookStartMs;
 
           if (blocks.length > 0) {
-            // Explicitly log injection success and a 120-char preview of the text, which greatly helps developers troubleshoot and debug
-            console.log(
-              `[injection] ✓ Hook "${hook.id}" successfully injected ${blocks.length} block(s) ` +
-              `at point "${point}" (cacheStrategy=${hook.cacheStrategy ?? "none"})`
-            );
-            for (const b of blocks) {
-              if (b.type === "text") {
-                const preview = b.content.replace(/\s+/g, " ").slice(0, 120);
-                console.log(`[injection]   → text preview: "${preview}..."`);
-              } else if (b.type === "custom") {
-                console.log(`[injection]   → custom tool: "${b.metadata?.tool_name}"`);
-              }
-            }
             this.applyInjection(ctx, hook, point, blocks);
+            for (const {metadata: m} of blocks) {
+              if (Array.isArray(m?.memoryIds)) details.push("L1 retrieved " + m.retrieved + ", selected " + m.count + " · " + m.memoryIds.join(", "));
+              if (Array.isArray(m?.knowledgeIds)) details.push("Knowledge catalog · " + m.knowledgeIds.join(", "));
+              if (m?.skillCount !== undefined) details.push("Skills listed " + m.skillCount + (Array.isArray(m.skillIds) ? " · " + m.skillIds.join(", ") : ""));
+            }
+            sizes.set(hook.id, (sizes.get(hook.id) ?? 0) + blocks.reduce((sum, b) => sum + b.content.length, 0));
           }
 
           // ── Observer: hook done ─────────────────────────────────────────
@@ -258,7 +257,7 @@ export class InjectionPipeline {
   private getSessionId(ctx: AgentContext): string | null {
     const custom = ctx.metadata.custom as Record<string, unknown> | undefined;
     const session = custom?.session as Record<string, unknown> | undefined;
-    const sid = session?.session_id;
+    const sid = session && cacheSession(session);
     return typeof sid === "string" && sid.length > 0 ? sid : null;
   }
 

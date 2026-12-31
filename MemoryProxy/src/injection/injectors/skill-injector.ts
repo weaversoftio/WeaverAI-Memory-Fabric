@@ -292,6 +292,7 @@ export class SkillInjector implements InjectionHook {
       metadata: {
         source: this.id,
         skillCount: result.hits.length,
+        skillIds: result.hits.map(hit => hit.skill_id),
         mode: result.mode,
         // Shared cache key across prewarm + execute so pipeline self-heal
         // writes replace, not fragment, the prewarmed entry.

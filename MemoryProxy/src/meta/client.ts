@@ -296,6 +296,14 @@ export class MetadataClient {
   }
 
   /** Get a single task by ID. Throws NotFoundError on 404. */
+  checkpoint(team_id: string, task_id: string, kind: string, write?: { revision:number; payload:string }) {
+    return this.fetch<{revision:number; payload?:string}>("/v3/meta/task/checkpoint", {team_id, task_id, kind, write});
+  }
+
+  conversation(scope: Record<string,string>) {
+    return this.fetch<{messages:Record<string,string>[]}>("/v3/conversation/query", {...scope, limit:30});
+  }
+
   async getTask(taskId: string): Promise<TaskEntity> {
     return this.getOne<TaskEntity>("/v3/meta/task/get", { task_id: taskId }, "task");
   }
@@ -551,14 +559,8 @@ export class MetadataClient {
     }
 
     if (!resp.ok) {
-      let detail = "";
-      try {
-        detail = await resp.text();
-      } catch { /* ignore */ }
-      console.log(
-        `[wb-debug] metadata-client req path=${path} status=${resp.status} url=${url} serviceId=${this.serviceId} userKey.len=${this.userKey?.length ?? 0} userKey.prefix=${(this.userKey ?? "").slice(0, 20)} serviceToken.len=${this.serviceToken?.length ?? 0} body.len=${detail.length} body.head=${detail.slice(0, 300)}`,
-      );
-      throw new Error(`${TAG} ${path} HTTP ${resp.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+      await resp.body?.cancel();
+      throw new Error(`${TAG} ${path} HTTP ${resp.status}`);
     }
 
     const env = (await resp.json()) as CoreEnvelope<T>;

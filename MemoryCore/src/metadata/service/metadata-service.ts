@@ -2070,6 +2070,18 @@ export class MetadataService {
     return agent;
   }
 
+  async checkpoint(input: {team_id:string; task_id:string; kind:string; write?:{revision:number; payload:string}}, ctx: V3AuthContext) {
+    const task = await this.getTaskForCaller(input.task_id,ctx);
+    if (!ctx.userId || !task || task.team_id !== input.team_id) throw new MetadataError("permission_denied","Invalid checkpoint scope");
+    const scope = [task.team_id,ctx.userId,task.task_id,input.kind] as const;
+    if (input.write) {
+      const {revision,payload} = input.write;
+      if (!await this.store.writeCheckpoint(...scope,revision,payload)) throw new MetadataError("conflict","Checkpoint changed. Reload before saving.");
+      return {revision:revision+1};
+    }
+    return await this.store.readCheckpoint(...scope) ?? {revision:0};
+  }
+
   async getTaskForCaller(taskId: string, ctx: V3AuthContext): Promise<TaskEntity | null> {
     const task = await this.getTaskById(taskId);
     if (!task) return null;

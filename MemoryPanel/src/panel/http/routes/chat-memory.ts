@@ -565,6 +565,8 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
 
     // Go through the data-plane conversation/add; user_id uses agent.owner_user_id (the data plane isolates by owner)
     const cred = toKernelCredentials(ctx, { timeoutMs: 15_000 });
+    const importScope = await memoryReadScope(deps, ctx, body, teamId, "L0");
+    if (!importScope) return respondControlError(c, 403, "MEMORY_SCOPE_DENIED");
     const addEnv = await deps.kernelHttp.postEnvelope<{
       accepted_ids?: string[];
     }>(
@@ -574,6 +576,7 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
         user_id: agent.owner_user_id,
         agent_id: agentId,
         session_id: sessionId,
+        task_id: importScope.task_id,
         messages,
       },
       cred,
@@ -1630,11 +1633,14 @@ export function registerChatMemoryRoutes(api: Hono, deps: PanelDeps): void {
       if (asset.owner_user_id !== meUserId)
         return respondControlError(c, 403, "NOT_ASSET_OWNER");
 
+      const writeScope = await memoryReadScope(deps,ctx,body,parsed.teamId,"L1");
+      if (!writeScope) return respondControlError(c,403,"MEMORY_SCOPE_DENIED");
       const payload: Record<string, unknown> = {
         team_id: parsed.teamId,
         agent_id: parsed.agentId,
         user_id: asset.owner_user_id,
-        session_id: "default",
+        session_id: typeof body.session_id === "string" && body.session_id.trim() ? body.session_id.trim() : "default",
+        task_id: writeScope.task_id,
         content,
       };
       if (typeof body?.type === "string") payload.type = body.type;

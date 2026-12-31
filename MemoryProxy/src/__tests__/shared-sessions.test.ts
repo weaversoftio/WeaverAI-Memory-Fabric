@@ -44,7 +44,16 @@ it.skipIf(!process.env.WAMF_TEST_REDIS_PORT)("shares state, agent hooks and sign
       body: JSON.stringify({ knowledge_id: "cg-12345678" }),
     });
     expect((await call()).status).toBe(200);
+    const scope = (key:string) => app.request("/v3/session/memory-scope", {method:"POST",
+      headers:{"x-memory-service-id":"default","x-memory-session-id":id,"x-memory-user-key":key}});
+    for (const taskId of ["A","B","A"]) {
+      await writer.putBinding("",id,{outcome:"initialized",userId:"user",teamId:"team",agentId:"agent",
+        taskId,agentSource:"claude-code",userKey:"fixture"});
+      expect(await (await scope("fixture")).json()).toEqual({agentId:"agent",teamId:"team",taskId,sessionId:id});
+      expect((await scope("invalid")).status).toBe(403);
+    }
     await writer.putBinding("", id, { outcome: "bypassed" });
+    expect((await scope("fixture")).status).toBe(403);
     expect((await reader.getBinding("default", id))?.userKey).toBeUndefined();
     expect((await call()).status).toBe(401);
     expect(spy).toHaveBeenCalledTimes(2);

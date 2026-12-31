@@ -71,6 +71,7 @@ export interface MemCommandContext {
  * Strings not listed fall into the "unknown command" fallback of executeMemCommand.
  */
 export type MemCommandName =
+  | "tasks" | "status" | "switch-task" | "handoff" | "resume" | "complete-task" | "context"
   | "help"
   | "sync"
   | "create-skill"

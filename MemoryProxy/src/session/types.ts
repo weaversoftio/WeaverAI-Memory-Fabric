@@ -189,6 +189,7 @@ export interface AgentDetail {
 
 /** Full Task detail (fetched after selection) — content injected into system prompt. */
 export interface TaskDetail {
+  workingState?: string;
   id: string;
   name: string;
   description?: string;

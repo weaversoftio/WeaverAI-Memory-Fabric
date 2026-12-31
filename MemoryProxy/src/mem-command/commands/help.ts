@@ -7,9 +7,13 @@ import { buildMemResponse } from "../response-builder.js";
 
 const HELP_TEXT = `## Supported mem: commands
 
-**Change tasks without exiting Claude Code** — use mem:session-reset and reselect your agent and task. Claude retains earlier dialogue. Use a clean conversation for unrelated work.
+**Change tasks without exiting Claude Code** — run mem:tasks, then mem:switch-task 2 or mem:switch-task id:TASK_ID. Your agent stays selected. Claude retains earlier dialogue. Start a fresh conversation for unrelated work.
 
-Use mem:update-task to review progress before switching. Use mem:sync to refresh the selected task and assets.
+Use mem:status for the active task and mem:context for estimated hook sizes. Use mem:sync to refresh assets.
+
+Before switching, save progress with mem:handoff Fixed parser, next run tests or mem:handoff {"progress":"Fixed parser","next":"Run tests"}. Optional string fields include pending, decisions, files, branch, commit, tests, blockers, memories and approvals. Never include secrets. New notes replace previous notes. Use mem:handoff without arguments or switch tasks to checkpoint reported progress from task-scoped assistant messages in Core. Resume with mem:resume id:TASK_ID. Check evidence before acting.
+
+Creators can use mem:complete-task TASK_ID to complete the active task.
 
 | Command | What it does |
 |------|------|

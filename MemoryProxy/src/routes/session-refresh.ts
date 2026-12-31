@@ -121,7 +121,7 @@ async function refreshAgentTaskDetail(
     const nextState: SessionInitState = {
       ...state,
       agentDetail: nextAgent ?? null,
-      taskDetail: nextTask ?? null,
+      taskDetail: nextTask ? { ...nextTask, workingState: nextTask.id === state.taskDetail?.id ? state.taskDetail.workingState : undefined } : null,
     };
     try {
       await getSessionStore().set(compositeKey, nextState);

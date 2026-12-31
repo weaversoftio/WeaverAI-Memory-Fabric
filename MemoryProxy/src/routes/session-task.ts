@@ -21,6 +21,8 @@
  *   - taskDraft not configured = return "config missing" directly (no local fallback)
  */
 
+import { cacheSession } from "../injection/usage.js";
+import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import type { ProxyConfig } from "../types.js";
 import type { MemCommandMessage } from "../mem-command/types.js";
@@ -163,7 +165,7 @@ interface ResolvedSession {
   currentTaskId?: string;
 }
 
-function resolveSession(
+export function resolveSession(
   sessionKey: string,
   agentSource: string,
   config: ProxyConfig,
@@ -264,7 +266,7 @@ export function resolveTaskDraftConfig(
   };
 }
 
-function getClientFromResolved(resolved: ResolvedSession, config: ProxyConfig, fallbackSpaceId: string) {
+export function getClientFromResolved(resolved: ResolvedSession, config: ProxyConfig, fallbackSpaceId: string) {
   return getMetadataClient(
     config.coreSkill,
     resolved.sessionInfo.space_id ?? fallbackSpaceId,
@@ -279,7 +281,7 @@ function normalizeDesc(d: string | null | undefined): string | undefined {
 /** Generate the pending key from the resolved session (including the team/agent/session triple). */
 function pendingKeyOf(resolved: ResolvedSession, agentSource: string, sessionKey: string): string {
   const binding = JSON.stringify([resolved.sessionInfo.space_id, resolved.userId, sessionKey,
-    resolved.sessionInfo.task_id, resolved.state.resetEpoch, resolved.state.startedAt]);
+    resolved.sessionInfo.task_id, resolved.sessionInfo.bindingRevision, resolved.state.resetEpoch, resolved.state.startedAt]);
   return makePendingKey({
     team_id: resolved.teamId,
     // The agent of pending-store uses sessionInfo.agent_id (a kernel-side concept); fall back to agentSource if missing
@@ -661,10 +663,11 @@ export async function cancelPendingTaskAction(
 
 // -- Internal: write the taskId back to sessionInfo ------------------------
 
-async function bindTaskToSession(
+export async function bindTaskToSession(
   {sessionKey, agentSource, spaceId}: {sessionKey: string; agentSource: string; spaceId: string},
   resolved: ResolvedSession,
   task: TaskEntity,
+  workingState?: string,
 ): Promise<void> {
   const compositeKey = agentSource + ":" + sessionKey;
   const store = getSessionStore();
@@ -673,13 +676,14 @@ async function bindTaskToSession(
       task.team_id !== resolved.teamId || !task.task_id) {
     throw new Error("Task binding changed during save");
   }
+  clearPending(pendingKeyOf(resolved, agentSource, sessionKey));
   await store.set(compositeKey, {
     ...state,
-    sessionInfo: { ...state.sessionInfo, task_id: task.task_id },
-    taskDetail: { id: task.task_id, name: task.title, description: task.description ?? undefined },
+    sessionInfo: { ...state.sessionInfo, task_id: task.task_id, bindingRevision: randomUUID() },
+    taskDetail: { id: task.task_id, name: task.title, description: task.description ?? undefined, workingState },
   });
   const { getHookCacheRepo } = await import("../db/hookCacheRepo.js");
-  await getHookCacheRepo().clearBySession(state.sessionInfo.space_id ?? spaceId, resolved.userId, agentSource, state.sessionInfo.session_id);
+  await getHookCacheRepo().clearBySession(state.sessionInfo.space_id ?? spaceId, resolved.userId, agentSource, cacheSession(state.sessionInfo));
 }
 
 // ── HTTP Handlers ─────────────────────────────────────────────────────────

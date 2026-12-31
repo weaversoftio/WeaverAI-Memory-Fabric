@@ -1,3 +1,4 @@
+import { cacheSession } from "./usage.js";
 /**
  * Prewarm runner — invoked once at session_init Case 2 (immediately after
  * the control plane registers the session and the SessionStore has its
@@ -99,7 +100,7 @@ export async function prewarmAll(
   opts: PrewarmOptions = {},
 ): Promise<PrewarmResult> {
   const startedAt = Date.now();
-  const sessionId = input.sessionInfo.session_id;
+  const sessionId = cacheSession(input.sessionInfo);
   const totalBudget = opts.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS;
   const cachedHookIds: string[] = [];
   const skipped: Array<{ hookId: string; reason: string }> = [];

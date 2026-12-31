@@ -57,6 +57,23 @@ describe("gateway HTTP hardening", () => {
       body: JSON.stringify(body),
     });
 
+  it("persists private checkpoints through the authenticated HTTP gateway", async () => {
+    const service = await (gateway as unknown as {
+      ensureMetadataService(id:string): Promise<import("../metadata/service/metadata-service.js").MetadataService>;
+    }).ensureMetadataService("default");
+    const user = await service.createNormalUser({username:"handoff",external_id:"handoff",auth_provider:"local"});
+    const team = await service.createTeam({name:"continuity",owner_user_id:user.user_id});
+    const task = await service.createTask({title:"resume",team_id:team.team_id,creator_user_id:user.user_id});
+    const key = {team_id:team.team_id,task_id:task.task_id,kind:"handoff"};
+    const path = "/v3/meta/task/checkpoint";
+    const headers = {"x-wamf-user-key":user.default_user_key};
+    const payload = JSON.stringify({notes:{next:"run tests"}});
+    const saved = await post(path,{...key,write:{revision:0,payload}},headers);
+    expect(await saved.json()).toMatchObject({code:0,data:{revision:1}});
+    expect(await (await post(path,key,headers)).json()).toMatchObject({code:0,data:{revision:1,payload}});
+    expect(await (await post(path,key)).text()).not.toContain("run tests");
+  });
+
   it("deduplicates retried turn writes and preserves intentional repeats and task scopes", async () => {
     const identity = { team_id: "team", user_id: "user", agent_id: "agent", session_id: "session" };
     const add = async (task_id: string, write_id: string) => {

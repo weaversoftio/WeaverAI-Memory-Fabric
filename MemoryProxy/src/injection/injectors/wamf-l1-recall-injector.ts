@@ -112,6 +112,8 @@ export class WamfL1RecallInjector implements InjectionHook {
         metadata: {
           source: this.id,
           count: merged.length,
+          retrieved: groups.reduce((n,g) => n + g.length,0),
+          memoryIds: merged.map(m => m.id),
           sources: ctxs.map((c) => c.agentId),
         },
       },

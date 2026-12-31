@@ -10,6 +10,7 @@ import { getProjectSettings, setProjectSaving, NO_MEMORY_TAG } from "./project.j
 import { redactSecrets } from "./hooks.js";
 
 export interface RequestContext {
+  scope?: {agentId:string; teamId:string; taskId:string; sessionId:string};
   hub: HubClient;
   identityCacheMs: number;
   /** Default agent from the client's X-Memory-Agent-Id / X-Memory-Team-Id headers. */
@@ -66,6 +67,8 @@ function formatItems(items: LayerItem[], bodyMax: number): string {
 }
 
 async function target(ctx: RequestContext, args: { agent_id?: string; team_id?: string }): Promise<Target> {
+  if (ctx.scope && ((args.agent_id && args.agent_id !== ctx.scope.agentId) ||
+      (args.team_id && args.team_id !== ctx.scope.teamId))) throw Error("Different active agent or team");
   const identity = await loadIdentity(ctx.hub, ctx.identityCacheMs);
   return resolveTarget(identity, { agentId: args.agent_id, teamId: args.team_id }, ctx.defaultTarget);
 }
@@ -73,6 +76,16 @@ async function target(ctx: RequestContext, args: { agent_id?: string; team_id?: 
 function where(t: Target): string {
   return `${t.agentName} (${t.agentId}) in ${t.teamName}`;
 }
+
+function scopedTask(ctx: RequestContext, explicit?: string) {
+  if (ctx.scope && explicit && ctx.scope.taskId !== explicit) throw Error("Different active task");
+  return ctx.scope?.taskId ?? explicit;
+}
+
+const readScope = {
+  task_id: z.string().trim().min(1).max(512).optional().describe("Limit L0/L1 to this task ID"),
+  filter_session_id: z.string().trim().min(1).max(512).optional().describe("Limit L0/L1 to this session"),
+};
 
 export function registerChatMemoryTools(server: McpServer, ctx: RequestContext): void {
   server.registerTool(
@@ -113,17 +126,20 @@ export function registerChatMemoryTools(server: McpServer, ctx: RequestContext):
         query: z.string().min(1).describe("Keywords to look for, e.g. 'staging database port'."),
         layer: z.enum(["L1", "L0"]).default("L1"),
         limit: z.number().int().min(1).max(50).default(10),
-        ...targetArgs,
+        ...readScope, ...targetArgs,
       },
       annotations: { readOnlyHint: true },
     },
     async (args) => {
       try {
         const t = await target(ctx, args);
+        args.task_id = scopedTask(ctx,args.task_id);
         const data = await ctx.hub.post<{ items: LayerItem[]; total: number }>("chat-memory/search", {
           block_id: t.blockId,
           layer: args.layer,
           query: args.query,
+          ...(args.task_id && { task_id: args.task_id }),
+          ...(args.filter_session_id && { filter_session_id: args.filter_session_id }),
           limit: args.limit,
         });
         const items = data.items ?? [];
@@ -146,14 +162,20 @@ export function registerChatMemoryTools(server: McpServer, ctx: RequestContext):
         limit: z.number().int().min(1).max(200).default(20),
         offset: z.number().int().min(0).default(0),
         path: z.string().optional().describe("L2 only: the scene file path to read in full (from an L2 list)."),
-        ...targetArgs,
+        ...readScope, ...targetArgs,
       },
       annotations: { readOnlyHint: true },
     },
     async (args) => {
       try {
         const t = await target(ctx, args);
+        args.task_id = scopedTask(ctx,args.task_id);
         const body: Record<string, unknown> = { block_id: t.blockId, layer: args.layer, limit: args.limit, offset: args.offset };
+        if (args.task_id || args.filter_session_id) {
+          if (args.layer !== "L0" && args.layer !== "L1") throw new Error("Task and session filters require L0 or L1.");
+          if (args.task_id) body.task_id = args.task_id;
+          if (args.filter_session_id) body.filter_session_id = args.filter_session_id;
+        }
         if (args.path) body.path = args.path;
         const data = await ctx.hub.post<{ items: LayerItem[]; total: number }>("chat-memory/layer", body);
         const items = data.items ?? [];
@@ -175,6 +197,7 @@ export function registerChatMemoryTools(server: McpServer, ctx: RequestContext):
       description:
         "Save one memory (L1) for the agent right away, e.g. a decision, convention, fact about the codebase or a task. Write it as one standalone sentence that will still make sense later without this conversation. Search first to avoid saving a duplicate; to change an existing memory use memory_update.",
       inputSchema: {
+        task_id: readScope.task_id,
         content: z.string().min(1).max(8192).describe("The memory, as one self-contained statement."),
         type: z
           .enum(MEMORY_TYPES)
@@ -191,6 +214,8 @@ export function registerChatMemoryTools(server: McpServer, ctx: RequestContext):
         const body: Record<string, unknown> = {
           block_id: t.blockId,
           layer: "L1",
+          task_id: scopedTask(ctx,args.task_id),
+          session_id: ctx.scope?.sessionId,
           content: redactSecrets(args.content),
           type: args.type,
           priority: args.priority,
@@ -225,6 +250,7 @@ export function registerChatMemoryTools(server: McpServer, ctx: RequestContext):
           return failure(new HubError(400, `${args.layer} needs an id (L1 memory id or L2 scene path).`));
         }
         const t = await target(ctx, args);
+        if (ctx.scope) throw Error("Task-bound sessions cannot update existing agent-wide memory.");
         const body: Record<string, unknown> = { block_id: t.blockId, layer: args.layer, content: redactSecrets(args.content) };
         if (args.id) body.id = args.id;
         if (args.summary !== undefined) body.summary = args.summary;
@@ -258,6 +284,7 @@ export function registerChatMemoryTools(server: McpServer, ctx: RequestContext):
           return failure(new HubError(400, "Pass ids (or session_ids for L0) to delete."));
         }
         const t = await target(ctx, args);
+        if (ctx.scope) throw Error("Task-bound sessions cannot modify or delete existing agent-wide memory.");
         const body: Record<string, unknown> = { block_id: t.blockId, layer: args.layer };
         if (args.layer === "L1") body.ids = ids;
         else {

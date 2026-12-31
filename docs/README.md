@@ -11,6 +11,8 @@ Open **Usage guide → Connect agents** in Memory Fabric for copyable examples. 
 
 ## Claude Code
 
+For proxy sessions, see [Switch tasks and resume work](task-continuity.md).
+
 Open **memory-mcp → Connection → Claude Code** in WeaverAI Platform. Use the generated setup command in a private terminal where commands containing tokens will not be retained. Alternatively, merge the manual snippet under `mcpServers` in your private `~/.claude.json`. Start Claude Code, run `/mcp`, and select **memory-mcp** to check its status.
 
 ## Codex CLI

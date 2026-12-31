@@ -199,6 +199,10 @@ export class SqliteMetadataStore implements IMetadataStore {
         metadata_json TEXT NOT NULL DEFAULT '{}'
       );
       CREATE INDEX IF NOT EXISTS idx_meta_agents_team_status ON meta_agents(team_id, status, created_at DESC);
+      CREATE TABLE IF NOT EXISTS meta_checkpoints (
+        team_id TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, kind TEXT NOT NULL,
+        revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(team_id,user_id,task_id,kind)
+      );
       CREATE TABLE IF NOT EXISTS meta_tasks (
         task_id TEXT PRIMARY KEY,
         team_id TEXT NOT NULL,
@@ -600,6 +604,7 @@ export class SqliteMetadataStore implements IMetadataStore {
     const result = this.batchDelete("meta_users", "user_id", userIds);
     if (result.deleted_ids.length > 0) {
       const ph = result.deleted_ids.map(() => "?").join(",");
+      this.run(`DELETE FROM meta_checkpoints WHERE user_id IN (${ph})`, ...result.deleted_ids);
       this.run(`DELETE FROM meta_user_keys WHERE user_id IN (${ph})`, ...result.deleted_ids);
       this.run(`DELETE FROM meta_team_members WHERE user_id IN (${ph})`, ...result.deleted_ids);
       this.run(`DELETE FROM meta_asset_acl WHERE subject_type = 'user' AND subject_id IN (${ph})`, ...result.deleted_ids);
@@ -834,6 +839,7 @@ export class SqliteMetadataStore implements IMetadataStore {
     const result = this.batchDelete("meta_teams", "team_id", teamIds);
     if (result.deleted_ids.length > 0) {
       const ph = result.deleted_ids.map(() => "?").join(",");
+      this.run(`DELETE FROM meta_checkpoints WHERE team_id IN (${ph})`, ...result.deleted_ids);
       this.run(`DELETE FROM meta_team_members WHERE team_id IN (${ph})`, ...result.deleted_ids);
       this.run(
         `DELETE FROM meta_agent_team_shares WHERE target_team_id IN (${ph}) OR home_team_id IN (${ph})`,
@@ -1134,6 +1140,20 @@ export class SqliteMetadataStore implements IMetadataStore {
     throw new Error("PK collision after max retries");
   }
 
+  readCheckpoint(team: string, user: string, task: string, kind: string) {
+    return this.get<{ revision:number; payload:string }>(
+      "SELECT revision,payload FROM meta_checkpoints WHERE team_id=? AND user_id=? AND task_id=? AND kind=?",
+      team,user,task,kind);
+  }
+
+  writeCheckpoint(team: string, user: string, task: string, kind: string, revision: number, payload: string) {
+    const result = revision === 0
+      ? this.db.prepare("INSERT OR IGNORE INTO meta_checkpoints VALUES (?,?,?,?,1,?)").run(team,user,task,kind,payload)
+      : this.db.prepare("UPDATE meta_checkpoints SET payload=?,revision=revision+1 WHERE team_id=? AND user_id=? AND task_id=? AND kind=? AND revision=?")
+        .run(payload,team,user,task,kind,revision);
+    return Number(result.changes) === 1;
+  }
+
   getTaskById(taskId: string): TaskEntity | null {
     return this.mapTask(this.get("SELECT * FROM meta_tasks WHERE task_id = ?", taskId));
   }
@@ -1155,6 +1175,7 @@ export class SqliteMetadataStore implements IMetadataStore {
     const result = this.batchDelete("meta_tasks", "task_id", taskIds);
     if (result.deleted_ids.length > 0) {
       const ph = result.deleted_ids.map(() => "?").join(",");
+      this.run(`DELETE FROM meta_checkpoints WHERE task_id IN (${ph})`, ...result.deleted_ids);
       this.run(`DELETE FROM meta_task_agents WHERE task_id IN (${ph})`, ...result.deleted_ids);
     }
     return result;

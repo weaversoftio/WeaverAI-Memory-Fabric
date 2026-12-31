@@ -147,6 +147,8 @@ export interface IMetadataStore {
 
   // -- Task -- (createTask can linkAgents at the same time)
   createTask(input: CreateTaskInput): MaybePromise<TaskEntity>;
+  readCheckpoint(team: string, user: string, task: string, kind: string): MaybePromise<{revision:number; payload:string} | null>;
+  writeCheckpoint(team: string, user: string, task: string, kind: string, revision: number, payload: string): MaybePromise<boolean>;
   getTaskById(taskId: string): MaybePromise<TaskEntity | null>;
   updateTask(taskId: string, patch: Partial<TaskEntity>): MaybePromise<TaskEntity | null>;
   deleteTasks(taskIds: string[]): MaybePromise<BatchDeleteResult>;

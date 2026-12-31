@@ -1,5 +1,6 @@
 /** Runtime settings, all from environment variables. The service holds no secrets. */
 export interface McpConfig {
+  sessionProxyUrl?: string;
   claudeProxyCapture?: boolean;
   /** Port the HTTP server listens on (the WAIP mcp-server chart uses 8080). */
   port: number;
@@ -16,6 +17,7 @@ export interface McpConfig {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
   const port = Number(env.PORT ?? env.MCP_HTTP_PORT ?? 8080);
   return {
+    sessionProxyUrl: env.MEMORY_SESSION_PROXY_URL,
     claudeProxyCapture: env.MEMORY_CLAUDE_CAPTURE_OWNER === "proxy",
     port: Number.isFinite(port) && port > 0 ? port : 8080,
     hubUrl: (env.MEMORY_HUB_URL ?? "http://127.0.0.1:8125").replace(/\/+$/, ""),

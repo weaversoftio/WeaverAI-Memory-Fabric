@@ -37,6 +37,7 @@ export type HookClient = "claude-code" | "cursor";
 
 export interface HookContext {
   claudeProxyCapture?: boolean;
+  scope?: {agentId:string; teamId:string; taskId:string; sessionId:string};
   hub: HubClient;
   identityCacheMs: number;
   defaultTarget: TargetHint;
@@ -108,7 +109,8 @@ export async function saveMessage(
     const data = await ctx.hub.post<{ accepted_count?: number }>("chat-memory/import", {
       team_id: t.teamId,
       agent_id: t.agentId,
-      session_id: sessionId,
+      session_id: ctx.scope?.sessionId ?? sessionId,
+      ...(ctx.scope && {task_id:ctx.scope.taskId}),
       messages: messages.slice(i, i + MAX_MESSAGES_PER_CALL),
     });
     saved += data?.accepted_count ?? 0;
@@ -125,7 +127,8 @@ interface LayerItem {
 const RECENT_FACTS = 10;
 
 async function readLayer(ctx: HookContext, t: Target, layer: "L1" | "L2" | "L3", limit: number): Promise<LayerItem[]> {
-  const data = await ctx.hub.post<{ items: LayerItem[] }>("chat-memory/layer", { block_id: t.blockId, layer, limit, offset: 0 });
+  if (ctx.scope && layer !== "L1") return [];
+  const data = await ctx.hub.post<{ items: LayerItem[] }>("chat-memory/layer", { block_id: t.blockId, layer, limit, offset: 0, ...(ctx.scope && {task_id:ctx.scope.taskId}) });
   return data.items ?? [];
 }
 

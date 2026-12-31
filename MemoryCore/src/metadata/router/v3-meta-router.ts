@@ -232,6 +232,7 @@ const routeTable: Record<string, Handler> = {
 
   // Task
   [`${V3_PREFIX}/task/create`]: bind(S.taskCreateSchema, (d, c, s) => s.createTaskForCaller(d, c)),
+  [`${V3_PREFIX}/task/checkpoint`]: bind(S.checkpointSchema, (d,c,s) => s.checkpoint(d,c)),
   [`${V3_PREFIX}/task/get`]: bind(S.taskGetSchema, async (d, c, s) => orNotFound(await s.getTaskForCaller(d.task_id, c), "task_not_found", d.task_id)),
   [`${V3_PREFIX}/task/update`]: bind(S.taskUpdateSchema, (d, c, s) => {
     const { task_id, ...patch } = d;
